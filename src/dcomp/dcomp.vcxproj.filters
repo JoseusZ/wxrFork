@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="src/comp_anim.c" />
+    <ClCompile Include="src/comp_batch.c" />
+    <ClCompile Include="src/comp_brush2.c" />
+    <ClCompile Include="src/comp_core.c" />
+    <ClCompile Include="src/comp_effect.c" />
+    <ClCompile Include="src/comp_eval.c" />
+    <ClCompile Include="src/comp_expr.c" />
+    <ClCompile Include="src/comp_interact.c" />
+    <ClCompile Include="src/comp_light.c" />
+    <ClCompile Include="src/comp_render.c" />
+    <ClCompile Include="src/comp_shapes.c" />
+    <ClCompile Include="src/comp_surface.c" />
+    <ClCompile Include="src/comp_visual.c" />
+    <ClCompile Include="src/dcomp_hstring.c" />
+    <ClCompile Include="src/dcomp_main.c" />
+    <ClCompile Include="src/dcomp_manip.c" />
+    <ClCompile Include="src/dcomp_obj.c" />
+    <ClCompile Include="src/dcomp_render.c" />
+    <ClCompile Include="src/dcomp_surface.c" />
+    <ClCompile Include="src/dcomp_textproxy.c" />
+    <ClCompile Include="src/dcomp_visual.c" />
+    <ClCompile Include="gen/comp_gen.c" />
+    <ClCompile Include="gen/comp_stubs.c" />
+    <ClCompile Include="gen/dcomp_iids.c" />
+    <ClCompile Include="gen/dcomp_tables.c" />
+    <ClInclude Include="src/comp_base.h" />
+    <ClInclude Include="src/comp_types.h" />
+    <ClInclude Include="src/dcomp_priv.h" />
+    <ClInclude Include="src/winstring.h" />
+    <ClInclude Include="gen/comp_abi.h" />
+    <ClInclude Include="gen/comp_gen.h" />
+    <ClInclude Include="gen/dcomp_iids.h" />
+    <ClInclude Include="gen/dcomp_tables.h" />
+  </ItemGroup>
+</Project>

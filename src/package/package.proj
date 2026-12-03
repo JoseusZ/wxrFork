@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  package.proj - assembles out\release\ (and out\release.zip), the layout a user downloads.
+
+  This is the MSVC-native equivalent of the upstream scripts\make-release.ps1.  It reproduces that
+  script's tree byte-for-byte:
+
+	release\
+	  WxrInstaller.exe          the .NET 3.5 setup wizard
+	  WxrInstaller.exe.config
+	  wxrsetup.exe              the setup engine (the wizard calls it)
+	  libwim-15.dll             wimlib, used by wxrsetup to read the ISO
+	  data\                     files.txt / isos.txt
+	  licenses\                 third-party licences
+	  layer\                    what becomes <root>\Layer
+	  msa\                      the optional sign-in component
+
+  WHY THIS IS NOT A PostBuildEvent ON ONE OF THE EXE PROJECTS
+  The release needs artefacts from nine different projects (the three runtime DLLs, five EXEs, the
+  .NET wizard and wxrsetup), and MSBuild has no "build the whole solution then package" hook that
+  runs deterministically.  A standalone .proj that the solution references is the idiomatic way:
+  it has its own ProjectReference-free dependency list, it is built after everything else, and it
+  can be built on its own with  msbuild package.proj /t:Package .
+
+  WHY THE COPY LIST IS EXPLICIT AND DOES NOT USE A WILDCARD
+  Upstream copies "out\wxrsetup\*" with a wildcard.  With MinGW that is harmless because MinGW
+  emits no .pdb.  MSVC always writes a .pdb next to the binary, so a wildcard would ship
+  wxrsetup.pdb (4.7 MB) and wxrpkg.pdb (5.2 MB) inside the release - the upstream release zip
+  contains no .pdb at all.  Every copy below is therefore an explicit file or a filtered glob that
+  excludes *.pdb, so the release tree matches the official one exactly.
+
+  The upstream release has no scripts\, no MANIFEST and no README.txt: it is exactly what the
+  official wxr-*.zip contains.
+-->
+<Project DefaultTargets="Package" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <PropertyGroup>
+	<!-- The root of the source tree (the folder that holds src\, data\ and deps\). -->
+	<RepoRoot>$(MSBuildThisFileDirectory)..\..\</RepoRoot>
+	<OutDir>$(RepoRoot)out\</OutDir>
+	<!-- The tree that is assembled, and the zip that is produced from it. -->
+	<ReleaseDir>$(OutDir)release\</ReleaseDir>
+	<ReleaseZip>$(OutDir)release.zip</ReleaseZip>
+	<!-- Where each piece comes from. -->
+	<SetupOut>$(OutDir)wxrsetup\</SetupOut>
+	<LayerOut>$(OutDir)layer\</LayerOut>
+	<SysDllOut>$(OutDir)sysdll\</SysDllOut>
+	<DcompOut>$(OutDir)dcomp\</DcompOut>
+	<MsaOut>$(OutDir)msa\</MsaOut>
+	<!-- InstallerBin can be overridden by the caller (wxrpkg.vcxproj computes it from the
+	     configuration the .NET wizard was actually built with: bin\Debug\ or bin\Release\).
+	     The default below matches the Retail/Release solution configurations. -->
+	<InstallerBin Condition="'$(InstallerBin)' == ''">$(RepoRoot)src\installer\WxrInstaller\bin\Release\</InstallerBin>
+	<OrdMapSrc>$(RepoRoot)data\ordmap\</OrdMapSrc>
+	<WimLib>$(RepoRoot)deps\wimlib\</WimLib>
+	<MakeArchive>true</MakeArchive>
+  </PropertyGroup>
+
+  <ItemGroup>
+	<!-- The runtime binaries that live in <root>\Layer. -->
+	<LayerRuntime Include="$(SysDllOut)wxrsys.dll" />
+	<LayerRuntime Include="$(OutDir)wxrstub.dll" />
+	<LayerRuntime Include="$(OutDir)wxr.exe" />
+	<LayerRuntime Include="$(OutDir)wxrsvc.exe" />
+	<LayerRuntime Include="$(OutDir)wxruninstall.exe" />
+	<!-- wxrsetup: the setup engine plus wimlib, which it uses to read the Windows ISO. -->
+	<SetupBinaries Include="$(SetupOut)wxrsetup.exe" />
+	<SetupBinaries Include="$(SetupOut)libwim-15.dll" />
+	<!-- The .NET 3.5 setup wizard. -->
+	<InstallerBinaries Include="$(InstallerBin)WxrInstaller.exe" />
+	<InstallerBinaries Include="$(InstallerBin)WxrInstaller.exe.config" />
+	<!-- The optional sign-in component. -->
+	<MsaBinaries Include="$(MsaOut)wxrsignin.exe" />
+  </ItemGroup>
+
+  <Target Name="CheckInputs">
+	<Error Condition="!Exists('$(OutDir)wxr.exe')"
+		   Text="wxr.exe not found in $(OutDir). Build the solution first (Build -&gt; Build Solution)." />
+	<Error Condition="!Exists('$(SetupOut)wxrsetup.exe')"
+		   Text="wxrsetup.exe not found in $(SetupOut). Build the solution first." />
+	<Error Condition="!Exists('$(InstallerBin)WxrInstaller.exe')"
+		   Text="WxrInstaller.exe not found in $(InstallerBin). Build the solution first." />
+	<Error Condition="!Exists('$(SysDllOut)wxrsys.dll')"
+		   Text="wxrsys.dll not found in $(SysDllOut). Build the solution first." />
+  </Target>
+
+  <!-- 1. clean slate -->
+  <Target Name="CleanRelease" DependsOnTargets="CheckInputs">
+	<RemoveDir Directories="$(ReleaseDir)" />
+	<Delete Files="$(ReleaseZip)" />
+	<MakeDir Directories="$(ReleaseDir)" />
+	<MakeDir Directories="$(ReleaseDir)layer" />
+	<MakeDir Directories="$(ReleaseDir)layer\override" />
+	<MakeDir Directories="$(ReleaseDir)layer\ordmap" />
+	<MakeDir Directories="$(ReleaseDir)msa" />
+  </Target>
+
+  <!-- 2. the .NET wizard and the setup engine, at the root of the bundle -->
+  <Target Name="CopyRoot" DependsOnTargets="CleanRelease">
+	<Copy SourceFiles="@(InstallerBinaries)" DestinationFolder="$(ReleaseDir)" SkipUnchangedFiles="true" />
+	<Copy SourceFiles="@(SetupBinaries)" DestinationFolder="$(ReleaseDir)" SkipUnchangedFiles="true" />
+	<!-- data\ : files.txt / isos.txt -->
+	<ItemGroup>
+	  <SetupData Include="$(SetupOut)data\**\*" />
+	  <SetupLicenses Include="$(SetupOut)licenses\**\*" />
+	</ItemGroup>
+	<Copy SourceFiles="@(SetupData)" DestinationFolder="$(ReleaseDir)data\%(RecursiveDir)" SkipUnchangedFiles="true" />
+	<Copy SourceFiles="@(SetupLicenses)" DestinationFolder="$(ReleaseDir)licenses\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- 3. layer\ = what becomes &lt;root&gt;\Layer -->
+  <Target Name="CopyLayer" DependsOnTargets="CopyRoot">
+	<ItemGroup>
+	  <!-- Everything the wxrpkg build produced (wxrpkg.exe, the Appx PowerShell module,
+		   data\, licenses\), minus any .pdb: MSVC writes wxrpkg.pdb next to the binary. -->
+	  <LayerPayload Include="$(LayerOut)**\*" Exclude="$(LayerOut)**\*.pdb;$(LayerOut)**\*.ilk" />
+	  <OrdMaps Include="$(OrdMapSrc)*.txt" />
+	</ItemGroup>
+	<Copy SourceFiles="@(LayerPayload)" DestinationFolder="$(ReleaseDir)layer\%(RecursiveDir)" SkipUnchangedFiles="true" />
+	<Copy SourceFiles="@(LayerRuntime)" DestinationFolder="$(ReleaseDir)layer" SkipUnchangedFiles="true" />
+	<Copy SourceFiles="@(OrdMaps)" DestinationFolder="$(ReleaseDir)layer\ordmap" SkipUnchangedFiles="true" />
+	<!-- our DirectComposition override: dcomp.dll is loaded from here instead of the system one -->
+	<Copy SourceFiles="$(DcompOut)dcomp.dll" DestinationFolder="$(ReleaseDir)layer\override" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- 4. msa\ : the optional sign-in component -->
+  <Target Name="CopyMsa" DependsOnTargets="CopyLayer">
+	<Copy SourceFiles="@(MsaBinaries)" DestinationFolder="$(ReleaseDir)msa" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- 5. the zip -->
+  <Target Name="MakeZip" DependsOnTargets="CopyMsa" Condition="'$(MakeArchive)' == 'true'">
+	<Delete Files="$(ReleaseZip)" />
+	<ZipDirectory SourceDirectory="$(ReleaseDir)" DestinationFile="$(ReleaseZip)" Overwrite="true" />
+	<Message Importance="high" Text="release: $(ReleaseZip)" />
+  </Target>
+
+  <Target Name="Package" DependsOnTargets="MakeZip">
+	<ItemGroup>
+	  <ReleaseFiles Include="$(ReleaseDir)**\*" />
+	</ItemGroup>
+	<Message Importance="high" Text="release: $(ReleaseDir) - @(ReleaseFiles->Count()) files" />
+	<Message Importance="high" Text="Unpack it on the Windows 7 machine and run WxrInstaller.exe." />
+  </Target>
+
+  <!-- The three targets every project in a solution must have, so that "Rebuild Solution" and
+	   "Clean Solution" work on this project too.  "Build" is the packaging step itself;
+	   "Rebuild" is identical to it, because the packaging always starts from a clean slate
+	   (CleanRelease removes out\release first), so there is nothing incremental to clean. -->
+  <Target Name="Build" DependsOnTargets="Package" />
+
+  <Target Name="Rebuild" DependsOnTargets="Package">
+	<CallTarget Targets="Package" />
+  </Target>
+
+  <Target Name="Clean">
+	<RemoveDir Directories="$(ReleaseDir)" />
+	<Delete Files="$(ReleaseZip)" />
+	<Message Importance="high" Text="release: cleaned $(ReleaseDir)" />
+  </Target>
+
+  <Target Name="Restore" />
+
+</Project>

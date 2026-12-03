@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="src/wxrpkg.c" />
+    <ClCompile Include="src/xml.c" />
+    <ClCompile Include="third_party/miniz/src/miniz.c" />
+    <ClInclude Include="src/xml.h" />
+    <ClInclude Include="third_party/miniz/src/miniz.h" />
+  </ItemGroup>
+</Project>

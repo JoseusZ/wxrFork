@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="../../src/layer/wxrsys.c" />
+    <ClCompile Include="../../src/layer/wxr_hstring.c" />
+    <ClInclude Include="../../src/layer/wxractivation.inc" />
+    <ClInclude Include="../../src/layer/wxrapisets.inc" />
+    <ClInclude Include="../../src/layer/wxraudio.inc" />
+    <ClInclude Include="../../src/layer/wxrbuiltin.inc" />
+    <ClInclude Include="../../src/layer/wxrcab.inc" />
+    <ClInclude Include="../../src/layer/wxrclasses.inc" />
+    <ClInclude Include="../../src/layer/wxrcom.inc" />
+    <ClInclude Include="../../src/layer/wxrcompat.inc" />
+    <ClInclude Include="../../src/layer/wxrdevquery.inc" />
+    <ClInclude Include="../../src/layer/wxrdx.inc" />
+    <ClInclude Include="../../src/layer/wxrerror.inc" />
+    <ClInclude Include="../../src/layer/wxrgameinput.inc" />
+    <ClInclude Include="../../src/layer/wxrgdk.inc" />
+    <ClInclude Include="../../src/layer/wxrgetproc.inc" />
+    <ClInclude Include="../../src/layer/wxrinet.inc" />
+    <ClInclude Include="../../src/layer/wxrinput.inc" />
+    <ClInclude Include="../../src/layer/wxrldr.inc" />
+    <ClInclude Include="../../src/layer/wxrmarshal.inc" />
+    <ClInclude Include="../../src/layer/wxrmisc.inc" />
+    <ClInclude Include="../../src/layer/wxrntdll.inc" />
+    <ClInclude Include="../../src/layer/wxrpackage.inc" />
+    <ClInclude Include="../../src/layer/wxrprop.inc" />
+    <ClInclude Include="../../src/layer/wxrpump.inc" />
+    <ClInclude Include="../../src/layer/wxrscm.inc" />
+    <ClInclude Include="../../src/layer/wxrshell.inc" />
+    <ClInclude Include="../../src/layer/wxrshellapi.inc" />
+    <ClInclude Include="../../src/layer/wxrstorage.inc" />
+    <ClInclude Include="../../src/layer/wxrstream.inc" />
+    <ClInclude Include="../../src/layer/wxruri.inc" />
+    <ClInclude Include="../../src/layer/wxruser.inc" />
+    <ClInclude Include="../../src/layer/wxrwait.inc" />
+    <ClInclude Include="../../src/layer/wxrwin8.inc" />
+    <ClInclude Include="../../src/layer/wxr_compat.h" />
+    <ClInclude Include="../../src/layer/wxr_hstring.h" />
+    <ClInclude Include="../../src/layer/wxrsys.def" />
+    <MASM Include="../../src/layer/wxrsys_asm.asm" />
+  </ItemGroup>
+</Project>

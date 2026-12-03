@@ -1,0 +1,15 @@
+[# WXR setup: the Windows images that "wxrsetup extract" accepts.
+#
+# <build>.<revision>  <architecture>  <description>
+#   (the build and revision come from the image XML: VERSION/BUILD and VERSION/SPBUILD;
+#    ARCH 9 = x64, 0 = x86, 12 = arm64)
+#
+# A build that is NOT listed here is still accepted, as long as it is a 64-bit Windows 10 2004
+# (build 19041) or newer image: setup only warns that it was not tested.  This list marks the
+# images that were actually verified, so setup can say "supported (tested)" instead of
+# "not the tested build, but setup can try it".
+#
+# The "tested" tier is what the WXR layer was validated against.  Newer Windows 11 builds
+# (22000 and up) keep the same private interfaces the layer relies on, so they work too.
+
+19041.3803  x64  Windows 10 22H2 (19045.3803), Media Creation Tool ISO, December 2023

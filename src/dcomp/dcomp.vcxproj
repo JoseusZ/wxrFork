@@ -1,0 +1,176 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Retail|x64">
+      <Configuration>Retail</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{DF1C63B9-0A87-2598-EC89-948E9EE7A0AC}</ProjectGuid>
+    <RootNamespace>dcomp</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Retail|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup><OutDir>$(WxrRepoRoot)out\dcomp\</OutDir><IntDir>$(WxrRepoRoot)obj\$(ProjectName)\$(Configuration)\</IntDir></PropertyGroup><ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <ForcedIncludeFiles>$(ProjectDir)..\dcomp\src\d2dc\d2dc_prelude.h;%(ForcedIncludeFiles);%(ForcedIncludeFiles)</ForcedIncludeFiles><PreprocessorDefinitions>_DEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;%(PreprocessorDefinitions);DCOMP_BUILD;%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization>Disabled</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\dcomp\src\d2dc;$(ProjectDir)..\dcomp\src;$(ProjectDir)..\dcomp\gen;$(ProjectDir)..\layer;$(WindowsSDK_IncludeDir)\winrt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;uuid.lib;user32.lib;gdi32.lib;kernel32.lib;%(AdditionalDependencies);dxguid.lib;%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      <ModuleDefinitionFile>src/dcomp.def</ModuleDefinitionFile>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <ForcedIncludeFiles>$(ProjectDir)..\dcomp\src\d2dc\d2dc_prelude.h;%(ForcedIncludeFiles);%(ForcedIncludeFiles)</ForcedIncludeFiles><PreprocessorDefinitions>NDEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;%(PreprocessorDefinitions);DCOMP_BUILD;%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <Optimization>MaxSpeed</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\dcomp\src\d2dc;$(ProjectDir)..\dcomp\src;$(ProjectDir)..\dcomp\gen;$(ProjectDir)..\layer;$(WindowsSDK_IncludeDir)\winrt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;uuid.lib;user32.lib;gdi32.lib;kernel32.lib;%(AdditionalDependencies);dxguid.lib;%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      <ModuleDefinitionFile>src/dcomp.def</ModuleDefinitionFile>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <ForcedIncludeFiles>$(ProjectDir)..\dcomp\src\d2dc\d2dc_prelude.h;%(ForcedIncludeFiles);%(ForcedIncludeFiles)</ForcedIncludeFiles><PreprocessorDefinitions>NDEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;WXR_RETAIL;%(PreprocessorDefinitions);DCOMP_BUILD;%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <Optimization>MaxSpeed</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\dcomp\src\d2dc;$(ProjectDir)..\dcomp\src;$(ProjectDir)..\dcomp\gen;$(ProjectDir)..\layer;$(WindowsSDK_IncludeDir)\winrt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;uuid.lib;user32.lib;gdi32.lib;kernel32.lib;%(AdditionalDependencies);dxguid.lib;%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      <ModuleDefinitionFile>src/dcomp.def</ModuleDefinitionFile>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src/comp_anim.c" />
+    <ClCompile Include="src/comp_batch.c" />
+    <ClCompile Include="src/comp_brush2.c" />
+    <ClCompile Include="src/comp_core.c" />
+    <ClCompile Include="src/comp_effect.c" />
+    <ClCompile Include="src/comp_eval.c" />
+    <ClCompile Include="src/comp_expr.c" />
+    <ClCompile Include="src/comp_interact.c" />
+    <ClCompile Include="src/comp_light.c" />
+    <ClCompile Include="src/comp_shapes.c" />
+    <ClCompile Include="src/comp_visual.c" />
+    <ClCompile Include="src/dcomp_hstring.c" />
+    <ClCompile Include="src/dcomp_main.c" />
+    <ClCompile Include="src/dcomp_manip.c" />
+    <ClCompile Include="src/dcomp_obj.c" />
+    <ClCompile Include="src/dcomp_render.c" />
+    <ClCompile Include="src/dcomp_surface.c" />
+    <ClCompile Include="src/dcomp_textproxy.c" />
+    <ClCompile Include="src/dcomp_visual.c" />
+    <ClCompile Include="gen/comp_gen.c" />
+    <ClCompile Include="gen/comp_stubs.c" />
+    <ClCompile Include="gen/dcomp_iids.c" />
+    <ClCompile Include="gen/dcomp_tables.c" />
+    <ClInclude Include="src/comp_base.h" />
+    <ClInclude Include="src/comp_types.h" />
+    <ClInclude Include="src/dcomp_priv.h" />
+    <ClInclude Include="src/winstring.h" />
+    <ClInclude Include="gen/comp_abi.h" />
+    <ClInclude Include="gen/comp_gen.h" />
+    <ClInclude Include="gen/dcomp_iids.h" />
+    <ClInclude Include="gen/dcomp_tables.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

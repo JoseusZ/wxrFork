@@ -1,0 +1,160 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{23A3F728-C8C7-55AF-C464-618DE748B236}</ProjectGuid>
+    <RootNamespace>wxrsetup</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup><OutDir>$(WxrRepoRoot)out\wxrsetup\</OutDir><IntDir>$(WxrRepoRoot)obj\$(ProjectName)\$(Configuration)\</IntDir></PropertyGroup><ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;%(PreprocessorDefinitions);%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization>Disabled</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\..\deps\wimlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+      <AdditionalDependencies>advapi32.lib;version.lib;shell32.lib;ole32.lib;uuid.lib;%(AdditionalDependencies);%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;%(PreprocessorDefinitions);%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <Optimization>MaxSpeed</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\..\deps\wimlib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+      <AdditionalDependencies>advapi32.lib;version.lib;shell32.lib;ole32.lib;uuid.lib;%(AdditionalDependencies);%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src/wxrsetup.c" />
+    <ClCompile Include="src/udf.c" />
+    <ClCompile Include="src/hive.c" />
+    <ClInclude Include="src/udf.h" />
+    <ClInclude Include="src/hive.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+
+  <!--
+    The runtime assets that ship next to wxrsetup.exe.
+
+    Upstream's build.ps1 assembles out\xrsetup\ as a self-contained directory:
+
+        out\xrsetup\
+          wxrsetup.exe
+          libwim-15.dll          wimlib, used to read the Windows ISO
+          data\files.txt         the file list the setup engine installs
+          data\isos.txt          the known Windows 10 ISO hashes
+          licenses\wimlib\*      the four wimlib licence files
+
+    and scripts\make-release.ps1 then copies that whole directory into the release bundle root.
+    Doing the same here means the release layout is produced by MSBuild alone, with no script.
+
+    The licences live in deps\wimlib\ next to the DLL; the data files live in src\xrsetup\data.
+  -->
+  <Target Name="CopyRuntimeAssets" AfterTargets="Build">
+    <PropertyGroup>
+      <_SetupOut>$(OutDir)</_SetupOut>
+      <!-- The repository root, as defined by Directory.Build.props at the tree root. -->
+      <_RepoRoot>$(WxrRepoRoot)</_RepoRoot>
+      <_WimDir>$(_RepoRoot)deps\wimlib\</_WimDir>
+      <_DataDir>$(ProjectDir)data\</_DataDir>
+    </PropertyGroup>
+
+    <!-- libwim-15.dll: the ISO reader. -->
+    <Copy SourceFiles="$(_WimDir)libwim-15.dll" DestinationFolder="$(_SetupOut)" SkipUnchangedFiles="true" />
+
+    <!-- the wimlib licences: COPYING.txt plus the three per-component notices. -->
+    <ItemGroup>
+      <_WimLicenses Include="$(_WimDir)COPYING.txt" />
+      <_WimLicenses Include="$(_WimDir)COPYING.GPLv3.txt" />
+      <_WimLicenses Include="$(_WimDir)COPYING.LGPLv3.txt" />
+      <_WimLicenses Include="$(_WimDir)COPYING.libdivsufsort-lite.txt" />
+      <_SetupData Include="$(_DataDir)*.txt" />
+    </ItemGroup>
+    <MakeDir Directories="$(_SetupOut)licenses\wimlib" />
+    <MakeDir Directories="$(_SetupOut)data" />
+    <Copy SourceFiles="@(_WimLicenses)" DestinationFolder="$(_SetupOut)licenses\wimlib" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_SetupData)" DestinationFolder="$(_SetupOut)data" SkipUnchangedFiles="true" />
+
+    <Message Importance="high" Text="wxrsetup: runtime assets staged in $(_SetupOut)" />
+  </Target>
+
+  <!-- Cleaning the project removes the staged assets too, so a clean build really is clean. -->
+  <Target Name="CleanRuntimeAssets" AfterTargets="Clean">
+    <Delete Files="$(OutDir)libwim-15.dll" />
+    <RemoveDir Directories="$(OutDir)licenses" />
+    <RemoveDir Directories="$(OutDir)data" />
+  </Target>
+</Project>

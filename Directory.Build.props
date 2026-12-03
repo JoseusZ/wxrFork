@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Directory.Build.props - imported automatically by every project in the tree.
+
+  WHY THIS FILE EXISTS
+  Every project in this repository used to locate the tree root with $(SolutionDir).  That
+  property is only defined while MSBuild is building a SOLUTION: build a single project on its
+  own and $(SolutionDir) is empty, so paths like "$(SolutionDir)out\layer\" collapse into a wrong
+  location (src\wxrpkg\out\layer\) and the binaries end up scattered over the source tree.
+
+  $(MSBuildThisFileDirectory) is the directory of THIS file, so it always points at the tree root
+  no matter how the project is invoked - from the IDE, from the solution, or standalone.  All
+  projects now derive their output paths from $(WxrRepoRoot) instead of $(SolutionDir).
+
+  $(WxrRepoRoot) ends with a backslash, so "$(WxrRepoRoot)out\" is a valid path.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <WxrRepoRoot>$(MSBuildThisFileDirectory)</WxrRepoRoot>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,44 @@
+<Solution>
+  <Configurations>
+	<BuildType Name="Debug" />
+	<BuildType Name="Release" />
+	<BuildType Name="Retail" />
+	<Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/dcomp/dcomp.vcxproj" Id="df1c63b9-0a87-2598-ec89-948e9ee7a0ac" />
+    <Project Path="src/exprcheck/exprcheck.vcxproj" Id="d35f7616-b91b-33c2-ab12-00bfaa38e136">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/installer/WxrInstaller/WxrInstaller.csproj" Id="711822ee-3b3f-46c6-97d9-622c66ecd43c">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/symname/symname.vcxproj" Id="c995e6c1-b3b7-efe3-8459-3f71600aa148">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/symq/symq.vcxproj" Id="5296a41c-996b-cfa4-4164-b822599a0e72">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/wxr/wxr.vcxproj" Id="109ce752-1f14-e06e-ce4b-58da90e3fa37">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/wxrpkg/wxrpkg.vcxproj" Id="f2e374fb-5ec1-d941-119b-7ca11912206e">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/wxrrun/wxrrun.vcxproj" Id="36dcb5ab-f4e8-8df9-5919-a76d1d3e3e12">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/wxrsetup/wxrsetup.vcxproj" Id="23a3f728-c8c7-55af-c464-618de748b236">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/wxrsignin/wxrsignin.vcxproj" Id="0d795688-bd76-b6be-df36-7ab95808057a">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+    <Project Path="src/wxrstub/wxrstub.vcxproj" Id="8c902a6c-16f7-4f9f-2c02-89f5bc91c671" />
+    <Project Path="src/wxrsvc/wxrsvc.vcxproj" Id="133ff51d-293e-37e5-f06e-91354d98806f" />
+    <Project Path="src/wxrsys/wxrsys.vcxproj" Id="8f05b61f-2f28-b0f8-b645-8bc557651530" />
+    <Project Path="src/wxruninstall/wxruninstall.vcxproj" Id="980b27a6-2722-9f72-6fc0-540df09b0b01">
+      <BuildType Solution="Retail|*" Project="Release" />
+    </Project>
+  </Folder>
+</Solution>

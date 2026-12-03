@@ -1,0 +1,194 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Retail|x64">
+      <Configuration>Retail</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{8F05B61F-2F28-B0F8-B645-8BC557651530}</ProjectGuid>
+    <RootNamespace>wxrsys</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Retail|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup><OutDir>$(WxrRepoRoot)out\sysdll\</OutDir><IntDir>$(WxrRepoRoot)obj\$(ProjectName)\$(Configuration)\</IntDir></PropertyGroup><ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;%(PreprocessorDefinitions);%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization>Disabled</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\layer;$(WindowsSDK_IncludeDir)\winrt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>kernel32.lib;ole32.lib;oleaut32.lib;gdi32.lib;user32.lib;comctl32.lib;rpcrt4.lib;shell32.lib;%(AdditionalDependencies);%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      <ModuleDefinitionFile>../../src/layer/wxrsys.def</ModuleDefinitionFile>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;%(PreprocessorDefinitions);%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <Optimization>MaxSpeed</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\layer;$(WindowsSDK_IncludeDir)\winrt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>kernel32.lib;ole32.lib;oleaut32.lib;gdi32.lib;user32.lib;comctl32.lib;rpcrt4.lib;shell32.lib;%(AdditionalDependencies);%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      <ModuleDefinitionFile>../../src/layer/wxrsys.def</ModuleDefinitionFile>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Retail|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;WXR_RETAIL;%(PreprocessorDefinitions);%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <Optimization>MaxSpeed</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\layer;$(WindowsSDK_IncludeDir)\winrt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalDependencies>kernel32.lib;ole32.lib;oleaut32.lib;gdi32.lib;user32.lib;comctl32.lib;rpcrt4.lib;shell32.lib;%(AdditionalDependencies);%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      <ModuleDefinitionFile>../../src/layer/wxrsys.def</ModuleDefinitionFile>
+    </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="../../src/layer/wxrsys.c" />
+    <ClCompile Include="../../src/layer/wxr_hstring.c" />
+    <ClInclude Include="../../src/layer/wxractivation.inc" />
+    <ClInclude Include="../../src/layer/wxrapisets.inc" />
+    <ClInclude Include="../../src/layer/wxraudio.inc" />
+    <ClInclude Include="../../src/layer/wxrbuiltin.inc" />
+    <ClInclude Include="../../src/layer/wxrcab.inc" />
+    <ClInclude Include="../../src/layer/wxrclasses.inc" />
+    <ClInclude Include="../../src/layer/wxrcom.inc" />
+    <ClInclude Include="../../src/layer/wxrcompat.inc" />
+    <ClInclude Include="../../src/layer/wxrdevquery.inc" />
+    <ClInclude Include="../../src/layer/wxrdx.inc" />
+    <ClInclude Include="../../src/layer/wxrerror.inc" />
+    <ClInclude Include="../../src/layer/wxrgameinput.inc" />
+    <ClInclude Include="../../src/layer/wxrgdk.inc" />
+    <ClInclude Include="../../src/layer/wxrgetproc.inc" />
+    <ClInclude Include="../../src/layer/wxrinet.inc" />
+    <ClInclude Include="../../src/layer/wxrinput.inc" />
+    <ClInclude Include="../../src/layer/wxrldr.inc" />
+    <ClInclude Include="../../src/layer/wxrmarshal.inc" />
+    <ClInclude Include="../../src/layer/wxrmisc.inc" />
+    <ClInclude Include="../../src/layer/wxrntdll.inc" />
+    <ClInclude Include="../../src/layer/wxrpackage.inc" />
+    <ClInclude Include="../../src/layer/wxrprop.inc" />
+    <ClInclude Include="../../src/layer/wxrpump.inc" />
+    <ClInclude Include="../../src/layer/wxrscm.inc" />
+    <ClInclude Include="../../src/layer/wxrshell.inc" />
+    <ClInclude Include="../../src/layer/wxrshellapi.inc" />
+    <ClInclude Include="../../src/layer/wxrstorage.inc" />
+    <ClInclude Include="../../src/layer/wxrstream.inc" />
+    <ClInclude Include="../../src/layer/wxruri.inc" />
+    <ClInclude Include="../../src/layer/wxruser.inc" />
+    <ClInclude Include="../../src/layer/wxrwait.inc" />
+    <ClInclude Include="../../src/layer/wxrwin8.inc" />
+    <ClInclude Include="../../src/layer/wxr_compat.h" />
+    <ClInclude Include="../../src/layer/wxr_hstring.h" />
+    <MASM Include="../../src/layer/wxrsys_asm.asm" />
+  </ItemGroup>
+  <!-- MASM: the D3D/DXGI forwarding thunks (src\layer\wxrsys_asm.asm) are hand-written x64 assembly.
+       Visual Studio imports these two files by itself when an .asm file is added through the IDE;
+       they must be imported explicitly for a hand-authored project.
+         masm.props   - MASM item defaults (ObjectFileName, CommandLineTemplate = ml64.exe ...)
+                       plus the MASMBeforeTargets / MASMAfterTargets hooks.
+         masm.targets - the _MASM target that runs ml64.exe, and ComputeMASMOutput which adds the
+                       produced .obj to the link.  Without masm.props the MASM item has no
+                       ObjectFileName and masm.targets silently drops it, so the .asm is never
+                       assembled and WxrUnimpl stays unresolved at link time.
+  -->
+  <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

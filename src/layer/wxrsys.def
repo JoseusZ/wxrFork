@@ -1,0 +1,65 @@
+LIBRARY wxrsys.dll
+EXPORTS
+CStdStubBuffer_AddRef = rpcrt4.CStdStubBuffer_AddRef
+CStdStubBuffer_Connect = rpcrt4.CStdStubBuffer_Connect
+CStdStubBuffer_CountRefs = rpcrt4.CStdStubBuffer_CountRefs
+CStdStubBuffer_DebugServerQueryInterface = rpcrt4.CStdStubBuffer_DebugServerQueryInterface
+CStdStubBuffer_DebugServerRelease = rpcrt4.CStdStubBuffer_DebugServerRelease
+CStdStubBuffer_Disconnect = rpcrt4.CStdStubBuffer_Disconnect
+CStdStubBuffer_Invoke = rpcrt4.CStdStubBuffer_Invoke
+CStdStubBuffer_IsIIDSupported = rpcrt4.CStdStubBuffer_IsIIDSupported
+CStdStubBuffer_QueryInterface = rpcrt4.CStdStubBuffer_QueryInterface
+CStdStubBuffer2_Connect = rpcrt4.CStdStubBuffer_Connect
+CStdStubBuffer2_CountRefs = rpcrt4.CStdStubBuffer_CountRefs
+CStdStubBuffer2_Disconnect = rpcrt4.CStdStubBuffer_Disconnect
+CStdStubBuffer2_QueryInterface = rpcrt4.CStdStubBuffer_QueryInterface
+NdrCStdStubBuffer_Release = rpcrt4.NdrCStdStubBuffer_Release
+NdrCStdStubBuffer2_Release = rpcrt4.NdrCStdStubBuffer2_Release
+CoreUICreate = g_CoreUICreate
+CoreUICallCreateConversationHost = g_CoreUICallCreateConversationHost
+CoreUICallSend = g_CoreUICallSend
+CoreUICallCreateEndpointHost = g_CoreUICallCreateEndpointHost
+CoreUICallCreateEndpointHostWithSendPriority = g_CoreUICallCreateEndpointHostWithSendPriority
+CoreUICallReceive = g_CoreUICallReceive
+CoreUIOpenExisting = g_CoreUIOpenExisting
+GetPointerDeviceProperties = g_GetPointerDeviceProperties
+GetRawPointerDeviceData = g_GetRawPointerDeviceData
+CreateDCompositionHwndTarget = g_CreateDCompositionHwndTarget
+DestroyDCompositionHwndTarget = g_DestroyDCompositionHwndTarget
+FreeTransientObjectSecurityDescriptor = g_FreeTransientObjectSecurityDescriptor
+QueryTransientObjectSecurityDescriptor = g_QueryTransientObjectSecurityDescriptor
+GetSecurityInfo = g_GetSecurityInfo
+GetProcAddress = WxrGetProcAddress
+CreateWindowExW = WxrCreateWindowExW
+; The layer replaces three kernel32 APIs (it traces package-resource opens, stands in for
+; win32u.dll and api sets, and redirects image-DLL loads).  MSVC's kernel32.lib defines these
+; with strong linkage, so the implementations are named Wxr* and re-exported under the original
+; names with these forwarders - the same shape as CreateWindowExW = WxrCreateWindowExW above.
+; MinGW's import libs are weak, which is why the original build defined them under their own names.
+CreateFileW = WxrCreateFileW
+GetModuleHandleW = WxrGetModuleHandleW
+LoadLibraryExW = WxrLoadLibraryExW
+CreateFileMappingW = WxrCreateFileMappingW
+OpenFileMappingW = WxrOpenFileMappingW
+RegOpenKeyExW = WxrRegOpenKeyExW
+
+LoadLibraryW = WxrLoadLibraryW
+SetLayeredWindowAttributes = WxrSetLayeredWindowAttributes
+WxrUnimpl
+    CreateUri = WxrCreateUri
+    GetDoubleClickTime = WxrGetDoubleClickTime
+FindResourceExW = WxrFindResourceExW
+FindResourceW = WxrFindResourceW
+LoadResource = WxrLoadResource
+SizeofResource = WxrSizeofResource
+LoadStringW = WxrLoadStringW
+SHGetKnownFolderPath = shell32.SHGetKnownFolderPath
+WxrGetActivatedEventArgs
+; WinRT string API.  These three were MISSING from the original wxrsys.dll: the layer implemented
+; WindowsDuplicateString / WindowsIsStringEmpty / WindowsConcatString but not these, so on Windows 7
+; (no combase.dll, no api-ms-win-core-winrt-string-l1-1-0.dll) the whole WinRT string subsystem was
+; dead for everything that resolved it through wxrsys.dll.  They forward to whichever provider
+; hs_init() found: combase -> api set -> kxcom (VxKex) -> the built-in fallback.
+WindowsCreateString
+WindowsGetStringRawBuffer
+WindowsGetStringLen

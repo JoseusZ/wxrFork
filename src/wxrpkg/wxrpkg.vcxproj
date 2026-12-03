@@ -1,0 +1,280 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{F2E374FB-5EC1-D941-119B-7CA11912206E}</ProjectGuid>
+    <RootNamespace>wxrpkg</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup><OutDir>$(WxrRepoRoot)out\layer\</OutDir><IntDir>$(WxrRepoRoot)obj\$(ProjectName)\$(Configuration)\</IntDir></PropertyGroup><ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;%(PreprocessorDefinitions);%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization>Disabled</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\wxrpkg\src;$(ProjectDir)..\wxrpkg\third_party\miniz\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+      <AdditionalDependencies>bcrypt.lib;shlwapi.lib;xmllite.lib;ole32.lib;uuid.lib;gdi32.lib;winhttp.lib;crypt32.lib;version.lib;%(AdditionalDependencies);%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions);WINVER=0x0601;_WIN32_WINNT=0x0601;%(PreprocessorDefinitions);%(PreprocessorDefinitions);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <Optimization>MaxSpeed</Optimization>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <DisableSpecificWarnings>%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\wxrpkg\src;$(ProjectDir)..\wxrpkg\third_party\miniz\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>
+      <AdditionalDependencies>bcrypt.lib;shlwapi.lib;xmllite.lib;ole32.lib;uuid.lib;gdi32.lib;winhttp.lib;crypt32.lib;version.lib;%(AdditionalDependencies);%(AdditionalDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+      </Link>
+    <Manifest>
+      <EnableSegmentHeap>true</EnableSegmentHeap>
+    </Manifest>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src/wxrpkg.c" />
+    <ClCompile Include="src/xml.c" />
+    <ClCompile Include="third_party/miniz/src/miniz.c" />
+    <ClInclude Include="src/xml.h" />
+    <ClInclude Include="third_party/miniz/src/miniz.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+
+  <!--
+    The payload that becomes <root>\Layer.
+
+    Upstream's build.ps1 assembles out\layer\ as the complete Layer directory:
+
+        out\layer\
+          wxrpkg.exe                     the package builder
+          layer.txt                      the layer version marker
+          wxr-powershell.cmd            the PowerShell entry point
+          Modules\Appx\*                the Appx PowerShell module
+          data\wu_sync_request.xml      the StoreLib SyncUpdates request
+          licenses\miniz\LICENSE        miniz (zlib) licence
+          licenses\storelib\{LICENSE,README.txt}
+
+    and scripts\make-release.ps1 then copies that whole directory into release\layer\.
+
+    Doing the same here means the release layout is produced by MSBuild alone, with no script.
+  -->
+  <Target Name="CopyLayerPayload" AfterTargets="Build">
+    <PropertyGroup>
+      <_LayerOut>$(OutDir)</_LayerOut>
+      <_PkgRoot>$(ProjectDir)</_PkgRoot>
+      <_MinizDir>$(_PkgRoot)third_party\miniz\src\</_MinizDir>
+      <_StoreLibDir>$(_PkgRoot)third_party\storelib\</_StoreLibDir>
+      <_PsDir>$(_PkgRoot)ps\</_PsDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_AppxModule Include="$(_PsDir)Appx\*" />
+      <_MinizLicense Include="$(_MinizDir)LICENSE" />
+      <_StoreLicense Include="$(_StoreLibDir)LICENSE" />
+      <_StoreReadme Include="$(_StoreLibDir)README.txt" />
+    </ItemGroup>
+
+    <MakeDir Directories="$(_LayerOut)Modules\Appx" />
+    <MakeDir Directories="$(_LayerOut)licenses\miniz" />
+    <MakeDir Directories="$(_LayerOut)licenses\storelib" />
+    <MakeDir Directories="$(_LayerOut)data" />
+
+    <Copy SourceFiles="@(_AppxModule)" DestinationFolder="$(_LayerOut)Modules\Appx" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(_PsDir)wxr-powershell.cmd" DestinationFolder="$(_LayerOut)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_MinizLicense)" DestinationFolder="$(_LayerOut)licenses\miniz" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_StoreLicense)" DestinationFolder="$(_LayerOut)licenses\storelib" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_StoreReadme)" DestinationFolder="$(_LayerOut)licenses\storelib" SkipUnchangedFiles="true" />
+    <!-- the StoreLib SyncUpdates request; wxrpkg posts it to the Store. -->
+    <!-- DestinationFiles (not DestinationFolder) so the file keeps the name wu_sync_request.xml. -->
+    <Copy SourceFiles="$(_StoreLibDir)WUIDRequest.xml" DestinationFiles="$(_LayerOut)data\wu_sync_request.xml" SkipUnchangedFiles="true" />
+
+    <!-- the layer version marker.  Upstream writes it as ASCII: "WXR layer 0.2". -->
+    <WriteLinesToFile File="$(_LayerOut)layer.txt" Lines="WXR layer 0.2" Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+    <Message Importance="high" Text="wxrpkg: layer payload staged in $(_LayerOut)" />
+  </Target>
+
+  <!-- Cleaning the project removes the staged payload too, so a clean build really is clean. -->
+  <Target Name="CleanLayerPayload" AfterTargets="Clean">
+    <RemoveDir Directories="$(OutDir)Modules" />
+    <RemoveDir Directories="$(OutDir)licenses" />
+    <RemoveDir Directories="$(OutDir)data" />
+    <Delete Files="$(OutDir)wxr-powershell.cmd" />
+    <Delete Files="$(OutDir)layer.txt" />
+  </Target>
+
+  <!--
+    ==========================================================================================
+    THE PACKAGING STEP  -  this is what makes "Build Solution" produce out\release\ and
+    out\release.zip without any extra command.
+
+    WHY IT LIVES HERE AND NOT IN A SEPARATE "utility" PROJECT
+    A .vcxproj with ConfigurationType=Utility has no sources and no output.  The Visual Studio
+    IDE treats such a project as a pure container and, depending on the solution configuration
+    and on whether the project is up to date, it may not run its Build target at all - the
+    packaging then silently does nothing while every binary is built correctly.  That is exactly
+    the symptom this replaces ("the build succeeds but out\release is missing").
+
+    wxrpkg is a real Application project: the IDE always builds it, and because it declares a
+    ProjectReference to every other producer, MSBuild guarantees those are built first.  The
+    post-build step below therefore always sees a complete out\ tree.
+
+    The actual copy/zip logic is still in src\package\package.proj, which can also be built on
+    its own:  msbuild src\package\package.proj /t:Package
+    ==========================================================================================
+  -->
+  <ItemGroup>
+    <!-- Every project that produces something the release needs.  Referencing them here is what
+         guarantees the build order: MSBuild always builds a referenced project first. -->
+    <ProjectReference Include="..\dcomp\dcomp.vcxproj">
+      <Project>{DF1C63B9-0A87-2598-EC89-948E9EE7A0AC}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\wxrsys\wxrsys.vcxproj">
+      <Project>{8F05B61F-2F28-B0F8-B645-8BC557651530}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\wxrstub\wxrstub.vcxproj">
+      <Project>{8C902A6C-16F7-4F9F-2C02-89F5BC91C671}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\wxr\wxr.vcxproj">
+      <Project>{109CE752-1F14-E06E-CE4B-58DA90E3FA37}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\wxrrun\wxrrun.vcxproj">
+      <Project>{36DCB5AB-F4E8-8DF9-5919-A76D1D3E3E12}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\wxrsvc\wxrsvc.vcxproj">
+      <Project>{133FF51D-293E-37E5-F06E-91354D98806F}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\wxruninstall\wxruninstall.vcxproj">
+      <Project>{980B27A6-2722-9F72-6FC0-540DF09B0B01}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\wxrsetup\wxrsetup.vcxproj">
+      <Project>{23A3F728-C8C7-55AF-C464-618DE748B236}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\wxrsignin\wxrsignin.vcxproj">
+      <Project>{0D795688-BD76-B6BE-DF36-7AB95808057A}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\exprcheck\exprcheck.vcxproj">
+      <Project>{D35F7616-B91B-33C2-AB12-00BFAA38E136}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\symname\symname.vcxproj">
+      <Project>{C995E6C1-B3B7-EFE3-8459-3F71600AA148}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\symq\symq.vcxproj">
+      <Project>{5296A41F-996B-CFA4-4164-B822599A0E72}</Project>
+    </ProjectReference>
+    <!-- The .NET wizard is AnyCPU-only, so the x64 platform of this project must be mapped onto
+         AnyCPU for the reference; without the mapping MSBuild would try to build it as
+         "Release|x64" and fail with "BaseOutputPath/OutputPath is not set".
+         The solution maps its own Retail configuration onto the installer's Release one, so
+         the same mapping is repeated here per configuration. -->
+    <ProjectReference Include="..\installer\WxrInstaller\WxrInstaller.csproj" Condition="'$(Configuration)' == 'Retail'">
+      <Project>{711822EE-3B3F-46C6-97D9-622C66ECD43C}</Project>
+      <SetConfiguration>Configuration=Release;Platform=AnyCPU</SetConfiguration>
+      <SetPlatform>Platform=AnyCPU</SetPlatform>
+      <!-- Private=false: without it MSBuild copies the wizard's outputs into this project's
+           OutDir (out\layer\), which is the shipped Layer directory - the wizard would then
+           be shipped twice, once in the Layer and once at the root of the release. -->
+      <Private>false</Private>
+    </ProjectReference>
+    <ProjectReference Include="..\installer\WxrInstaller\WxrInstaller.csproj" Condition="'$(Configuration)' != 'Retail'">
+      <Project>{711822EE-3B3F-46C6-97D9-622C66ECD43C}</Project>
+      <SetConfiguration>Configuration=$(Configuration);Platform=AnyCPU</SetConfiguration>
+      <SetPlatform>Platform=AnyCPU</SetPlatform>
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+  <!--
+    Run the packaging.  Two things have to be handed to package.proj:
+      * RepoRoot   - where the tree lives.
+      * InstallerBin - where WxrInstaller.exe was actually written.  This depends on the
+        configuration the installer was built with (bin\Debug\ vs bin\Release\), so it is
+        computed here instead of being hard-coded in package.proj.
+    A missing installer is NOT a hard error here: package.proj reports it precisely, because the
+    .NET wizard is the one component whose configuration the solution maps (Retail -> Release).
+  -->
+  <Target Name="BuildReleasePackage" AfterTargets="Build" Condition="Exists('$(WxrRepoRoot)src\package\package.proj')">
+    <PropertyGroup>
+      <_RepoRoot>$(WxrRepoRoot)</_RepoRoot>
+      <_InstallerDir Condition="'$(Configuration)' == 'Retail' Or '$(Configuration)' == 'Release'">$(_RepoRoot)src\installer\WxrInstaller\bin\Release\</_InstallerDir>
+      <_InstallerDir Condition="'$(_InstallerDir)' == ''">$(_RepoRoot)src\installer\WxrInstaller\bin\$(Configuration)\</_InstallerDir>
+      <_InstallerDir Condition="!Exists('$(_InstallerDir)WxrInstaller.exe') And Exists('$(_RepoRoot)src\installer\WxrInstaller\bin\Release\WxrInstaller.exe')">$(_RepoRoot)src\installer\WxrInstaller\bin\Release\</_InstallerDir>
+    </PropertyGroup>
+    <MSBuild Projects="$(_RepoRoot)src\package\package.proj"
+             Targets="Package"
+             Properties="RepoRoot=$(_RepoRoot);Configuration=$(Configuration);Platform=$(Platform);InstallerBin=$(_InstallerDir);MakeArchive=true" />
+  </Target>
+
+  <!-- Cleaning the project removes the packaged release too, so a clean build really is clean. -->
+  <Target Name="CleanReleasePackage" AfterTargets="Clean">
+    <RemoveDir Directories="$(WxrRepoRoot)out\release" />
+    <Delete Files="$(WxrRepoRoot)out\release.zip" />
+  </Target>
+
+</Project>
