@@ -5,8 +5,12 @@ EXPORTS
     DCompositionCreateDevice3
     DCompositionCreateSurfaceHandle
     DllGetActivationFactory
-    DllCanUnloadNow
-    DllGetClassObject
+    ; COM server entry points.  dcomp.dll implements its own (src\dcomp\src\comp_main.c,
+    ; comp_core.c) and the shell loads them through CoGetClassObject, so they MUST stay
+    ; exported - but they are exported on purpose, hence PRIVATE instead of being exported
+    ; only through __declspec(dllexport).  That is what LNK4104 asks for.
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE
     DwmFlush
     DwmEnableMMCSS
     DwmpEnableDDASupport

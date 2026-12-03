@@ -1,0 +1,12 @@
+LIBRARY wxrstub.dll
+; wxrstub.dll exports exactly two names, both COM server entry points:
+;   DllGetActivationFactory - the WinRT activation entry point the shell uses to create
+;                             a Windows Runtime class out of wxrstub.dll
+;   DllCanUnloadNow        - the COM server "may I unload?" entry point
+; They are exported on purpose (src\rtstub\src\rt_core.c, rt_activation.c), so they are
+; listed here as PRIVATE instead of being exported only through __declspec(dllexport).
+; That is exactly what the LNK4104 warning asks for, and the export table is unchanged:
+; both names are still exported, by name.
+EXPORTS
+	DllGetActivationFactory PRIVATE
+	DllCanUnloadNow PRIVATE

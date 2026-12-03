@@ -154,7 +154,10 @@ static const unsigned char *item_data(PriFile *f, int k, DWORD *len, int *type) 
     {
         const unsigned char *row = rows + (c0 + best) * 8; int t = row[1], item = u16(row + 4), sec = u16(row + 6);
         const unsigned char *b, *data; DWORD off, l; unsigned nstr, nblob;
-        if (sec >= (unsigned)f->nsec) return NULL;
+        /* sec comes from u16() (0..65535) and f->nsec is assigned from a u16() too (see pri_open),
+           so both are non-negative and the comparison is a plain int one.  The old
+           "sec >= (unsigned)f->nsec" mixed signed and unsigned operands (C4018). */
+        if (sec >= f->nsec) return NULL;
         b = f->d + f->sec[sec].off + 32;
         nstr = u16(b + 4); nblob = u16(b + 6);
         if ((unsigned)item >= nstr + nblob) return NULL;

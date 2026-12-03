@@ -6,6 +6,9 @@
 x64/
 x86/
 obj/
+# Intermediate folders for the side-by-side configuration builds (Release and
+# Retail cannot share one IntDir: they would fight over the same vc145.pdb).
+obj*/
 *.obj
 *.pdb
 *.ilk

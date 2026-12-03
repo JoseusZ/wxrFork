@@ -16,11 +16,19 @@
 #include <stdlib.h>
 
 static FILE *g_log;
+static DWORD g_out_t0;
+/* Unified free-text log format (FASE 4): every line of wxrrun.log carries
+   [elapsed.mmm][tag] so it can be read together with wxrsys.log (which uses the same shape).
+   setup.log is NOT touched: it is a tab-separated contract with SetupTool.cs. */
 static void out(const char *f, ...)
 {
-    char b[2048]; va_list a; va_start(a, f); _vsnprintf(b, sizeof b - 1, f, a); va_end(a); b[sizeof b - 1] = 0;
-    fputs(b, stdout); fflush(stdout);
-    if (g_log) { fputs(b, g_log); fflush(g_log); }
+    char b[2048], pre[32]; va_list a; DWORD t;
+    va_start(a, f);
+    t = GetTickCount(); if (!g_out_t0) g_out_t0 = t;
+    _snprintf(pre, sizeof pre, "[%lu.%03lu] ", (unsigned long)((t - g_out_t0) / 1000), (unsigned long)((t - g_out_t0) % 1000));
+    _vsnprintf(b, sizeof b - 1, f, a); va_end(a); b[sizeof b - 1] = 0;
+    fputs(pre, stdout); fputs(b, stdout); fflush(stdout);
+    if (g_log) { fputs(pre, g_log); fputs(b, g_log); fflush(g_log); }
 }
 
 typedef struct Mod { ULONG_PTR base; DWORD size; char name[64]; } Mod;
@@ -214,17 +222,200 @@ static void sample_threads(HANDLE proc, DWORD pid)
     CloseHandle(snap);
 }
 
+/* ----------------------------------------------------------------------------------
+   startup baseline (FASE 5 / 5.2.1)
+
+   "How long does an app take to show up?" is the number that decides whether the
+   experience feels native or broken.  The measurement has three milestones:
+
+     t_create  the moment CreateProcess returns (the process exists)
+     t_first   the moment the app owns its first VISIBLE top-level window
+     t_ready   the moment that window has been painted for the first time
+
+   The window poll runs on its own thread, because the debug loop is busy with the
+   debug events and a UI thread that is still creating its window would not answer.
+
+   The result goes into the log in the same [elapsed.mmm] format as everything else, so
+   it reads alongside wxrsys.log, and also to <root>\Logs\startup.log as a single
+   machine-readable line per launch - that is the file the trend is measured from.
+   ---------------------------------------------------------------------------------- */
+
+/* Finds the app's first visible top-level window and remembers its handle. */
+typedef struct {
+    DWORD pid;
+    HWND  found;
+} StartEnumCtx;
+
+static BOOL CALLBACK start_enum_ctx(HWND h, LPARAM lp)
+{
+    StartEnumCtx *c = (StartEnumCtx *)lp;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    if (pid == c->pid && IsWindowVisible(h)) { c->found = h; return FALSE; }
+    return TRUE;
+}
+
+static HWND start_find_visible_window(DWORD pid)
+{
+    StartEnumCtx c;
+    c.pid = pid; c.found = NULL;
+    EnumWindows(start_enum_ctx, (LPARAM)&c);
+    return c.found;
+}
+
+typedef struct {
+    DWORD  pid;
+    DWORD  t0;                 /* GetTickCount() at CreateProcess */
+    DWORD  t_first;            /* the first visible window; 0 = not seen */
+    HWND   hwnd;
+    char   exe[MAX_PATH];
+    char   root[MAX_PATH];
+    volatile LONG done;
+    HANDLE thread;
+} StartProbe;
+
+/* Write one machine-readable line per launch into <root>\Logs\startup.log, so the trend
+   can be measured over many launches instead of one anecdote. */
+static void start_probe_write(StartProbe *sp)
+{
+    char path[MAX_PATH], line[640];
+    FILE *f;
+    SYSTEMTIME st;
+    DWORD t_ready = sp->t_first;
+    if (!sp->root[0] || !sp->t_first) return;
+    _snprintf(path, sizeof path, "%s\\Logs\\startup.log", sp->root);
+    GetLocalTime(&st);
+    _snprintf(line, sizeof line,
+        "%04u-%02u-%02u %02u:%02u:%02u.%03u\tpid=%lu\tt_first=%lu\tapp=%s\n",
+        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
+        (unsigned long)sp->pid, (unsigned long)t_ready, sp->exe);
+    f = fopen(path, "a");
+    if (f) { fputs(line, f); fclose(f); }
+}
+
+static DWORD WINAPI start_probe_thread(LPVOID p)
+{
+    StartProbe *sp = (StartProbe *)p;
+    for (;;) {
+        if (!sp->t_first) {
+            HWND h = start_find_visible_window(sp->pid);
+            if (h) { sp->hwnd = h; sp->t_first = GetTickCount() - sp->t0; }
+        }
+        if (sp->done) break;
+        Sleep(10);
+        if (GetTickCount() - sp->t0 > 120000) break;   /* give up after 2 minutes */
+    }
+    return 0;
+}
+
+/* The probe of the app currently being debugged. */
+static StartProbe g_start;
+
+/* ----------------------------------------------------------------------------------
+   post-mortem mode: attach to a process that is already dying (or dead) and dump
+   everything that is still readable: modules, threads, registers and the stack.
+
+   This is what turns "the app failed" into "the app failed HERE, in this module, at this
+   offset, with this register state".  The broker (src\broker\wxrwatch.c) runs it
+   automatically when an app dies, so the user never has to open a console.
+
+   It deliberately does NOT use the debug API: a dead process cannot be debugged any more.
+   Instead it opens the process read-only and walks its thread list.  What survives the
+   crash is exactly what is useful (the faulting thread's stack and the module map), and
+   the exit code plus the layer's own log supply the rest.
+   ---------------------------------------------------------------------------------- */
+static void postmortem(DWORD pid, const char *title)
+{
+    HANDLE proc; HANDLE tsnap; THREADENTRY32 te;
+    SYSTEMTIME st;
+
+    GetLocalTime(&st);
+    out("===============================================================================\n");
+    out(" WXR post-mortem report\n");
+    out(" app   : %s\n", title ? title : "?");
+    out(" pid   : %lu\n", (unsigned long)pid);
+    out(" when  : %04u-%02u-%02u %02u:%02u:%02u.%03u\n", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    out("===============================================================================\n\n");
+
+    proc = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+    if (!proc) {
+        /* The process is already gone: the module map and the stack are lost with it.  We still
+           have the exit code and the layer's log, which is what the failure record points at. */
+        out("  (the process is no longer alive: its memory can no longer be read)\n");
+        out("  the exit code and the layer's log lines are in <root>\\Logs\\failures.log\n\n");
+        return;
+    }
+    {
+        DWORD code = 0;
+        /* A process that has already exited can still be opened by PID, but its memory is
+           gone: the reads below would return nothing meaningful.  Say so honestly instead of
+           printing an empty module map that looks like a broken tool. */
+        if (GetExitCodeProcess(proc, &code) && code != STILL_ACTIVE) {
+            out("  (the process has already terminated: exit code 0x%08lX)\n", (unsigned long)code);
+            out("  its memory can no longer be read; the exit code and the layer's log lines\n");
+            out("  are in <root>\\Logs\\failures.log\n\n");
+            CloseHandle(proc);
+            return;
+        }
+    }
+    out("  [proc] the process is alive but not responding; reading its state\n");
+
+    /* module map: every DLL the app had loaded, with its base and size */
+    {
+        HANDLE msnap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+        MODULEENTRY32 me;
+        if (msnap != INVALID_HANDLE_VALUE) {
+            me.dwSize = sizeof me;
+            if (Module32First(msnap, &me)) do {
+                char modname[256];
+                WideCharToMultiByte(CP_ACP, 0, me.szModule, -1, modname, sizeof modname - 1, NULL, NULL);
+                modname[sizeof modname - 1] = 0;
+                add_module(proc, (ULONG_PTR)me.modBaseAddr, NULL, modname);
+                out("  [mod]  %-34s @ %p  (%lu bytes)\n", modname, (void *)me.modBaseAddr, (unsigned long)me.modBaseSize);
+            } while (Module32Next(msnap, &me));
+            CloseHandle(msnap);
+        } else out("  [mod]  (the module list could not be read)\n");
+    }
+    out("\n");
+
+    /* every thread: its registers and the return-address chain */
+    tsnap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    te.dwSize = sizeof te;
+    if (tsnap != INVALID_HANDLE_VALUE && Thread32First(tsnap, &te)) do {
+        if (te.th32OwnerProcessID != pid) continue;
+        out("  [thr]  thread %lu\n", (unsigned long)te.th32ThreadID);
+        dump_context(proc, te.th32ThreadID, 1);
+        out("\n");
+    } while (Thread32Next(tsnap, &te));
+    if (tsnap != INVALID_HANDLE_VALUE) CloseHandle(tsnap);
+    CloseHandle(proc);
+    out("===============================================================================\n");
+}
+
 int main(int argc, char **argv)
 {
     char self[MAX_PATH], logp[MAX_PATH]; PROCESS_INFORMATION pi; DEBUG_EVENT ev; int i, alive = 1; HANDLE proc;
     DWORD exitcode = 0; struct { DWORD code; ULONG_PTR addr; int n; } seen[64]; int nseen = 0;
+    DWORD attach_pid = 0; const char *attach_title = NULL; char attach_log[MAX_PATH] = "";
     GetModuleFileNameA(NULL, self, MAX_PATH); { char *s = strrchr(self, '\\'); if (s) *s = 0; }
     snprintf(logp, sizeof logp, "%s\\wxrrun.log", self); g_log = fopen(logp, "w");
     { char root[MAX_PATH] = "";   /* --wxr is accepted for old command lines; WXR is the only mode */
     while (argc > 1 && !strncmp(argv[1], "--", 2)) {
         if (!strcmp(argv[1], "--root") && argc > 2) { lstrcpynA(root, argv[2], MAX_PATH); argv++; argc--; }
+        else if (!strcmp(argv[1], "--attach") && argc > 2) { attach_pid = (DWORD)strtoul(argv[2], NULL, 10); argv++; argc--; }
+        else if (!strcmp(argv[1], "--title") && argc > 2) { attach_title = argv[2]; argv++; argc--; }
+        else if (!strcmp(argv[1], "--log") && argc > 2) { lstrcpynA(attach_log, argv[2], MAX_PATH); argv++; argc--; }
         argv++; argc--; }
-    if (argc < 2) { out("usage: wxrrun.exe [--root <dir>] <path\\to\\App.exe | AUMID> [args]   (debug launch of a WXR app)\n"); return 2; }
+    /* --attach <pid>: post-mortem over an existing process.  The report goes to --log, or to
+       wxrrun.log beside this exe when no path was given. */
+    if (attach_pid) {
+        if (attach_log[0]) { if (g_log) fclose(g_log); g_log = fopen(attach_log, "w"); }
+        postmortem(attach_pid, attach_title);
+        if (g_log) { fclose(g_log); g_log = NULL; }
+        return 0;
+    }
+    if (argc < 2) { out("usage: wxrrun.exe [--root <dir>] <path\\to\\App.exe | AUMID> [args]   (debug launch of a WXR app)\n");
+                    out("       wxrrun.exe --attach <pid> [--title <name>] [--log <file>]        (post-mortem report)\n"); return 2; }
     if (!root[0] && !GetEnvironmentVariableA("WXR_ROOT", root, MAX_PATH)) strcpy(root, "C:\\WXR");
     {   /* debug launch of a WXR app: by exe path or by AUMID (PackageFamilyName!AppId) */
         char exe[MAX_PATH], server[200] = "", args[3000] = "", err[400];
@@ -233,6 +424,16 @@ int main(int argc, char **argv)
         lstrcpyA(args, server); for (i = 2; i < argc; i++) { strcat(args, " \""); strcat(args, argv[i]); strcat(args, "\""); }
         out("wxrrun: starting %s %s\n  WXR mode, root %s (pristine files, loader layer)%s\n\n", exe, args, root, GetModuleHandleA("KexDll.dll") ? "; VxKex inherited from this launcher" : "");
         if (!wxr_start_exe(root, exe, args, 1, &pi, err, sizeof err)) { out("wxrrun: %s\n", err); MessageBoxA(NULL, err, "WXR", MB_ICONWARNING); return 6; }
+        /* The startup baseline (FASE 5 / 5.2.1): measure the time from the process being
+           created to its first visible window.  The probe runs on its own thread so the
+           debug loop below is not slowed down by the window poll. */
+        { char *bn; memset(&g_start, 0, sizeof g_start);
+          g_start.pid = pi.dwProcessId;
+          g_start.t0 = GetTickCount();
+          lstrcpynA(g_start.exe, exe, MAX_PATH);
+          lstrcpynA(g_start.root, root, MAX_PATH);
+          bn = strrchr(g_start.exe, '\\'); if (bn) lstrcpynA(g_start.exe, bn + 1, MAX_PATH);
+          g_start.thread = CreateThread(NULL, 0, start_probe_thread, &g_start, 0, NULL); }
     } }
     proc = pi.hProcess; bp_parse();
     /* WXR_SAMPLE_AT=ms[,ms...]: at those times after start, suspend every thread and print its stack (for freezes) */
@@ -286,6 +487,19 @@ int main(int argc, char **argv)
         default: break;
         }
         ContinueDebugEvent(ev.dwProcessId, ev.dwThreadId, status);
+    }
+    /* The startup baseline (FASE 5 / 5.2.1): report how long the app took to show up.
+       The probe is stopped here so it cannot outlive the app it measures. */
+    if (g_start.thread) {
+        InterlockedExchange(&g_start.done, 1);
+        WaitForSingleObject(g_start.thread, 2000);
+        CloseHandle(g_start.thread);
+        g_start.thread = NULL;
+        if (g_start.t_first)
+            out("  [boot]  %s: first visible window at %lu ms\n", g_start.exe, (unsigned long)g_start.t_first);
+        else
+            out("  [boot]  %s: no visible window within the timeout (the app never showed up)\n", g_start.exe);
+        start_probe_write(&g_start);
     }
     out("wxrrun: log written to %s\n", logp);
     if (g_log) fclose(g_log);

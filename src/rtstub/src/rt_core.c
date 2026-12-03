@@ -44,9 +44,6 @@ static const GUID IID_IAsyncInfo_ = {0x00000036, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 
 void rt_log(const char *fmt, ...)
 {
     char b[600]; va_list ap; int n;
-#ifdef WXR_RETAIL
-    (void)fmt; return;   /* retail build: no logging */
-#endif
     n = sprintf(b, "[rtstub] ");
     va_start(ap, fmt); _vsnprintf(b + n, sizeof b - n - 2, fmt, ap); va_end(ap); b[sizeof b - 2] = 0; strcat(b, "\n");
     { DWORD le = GetLastError(); typedef void (WINAPI *PLOG)(const char *); static PLOG lg; static int tried;

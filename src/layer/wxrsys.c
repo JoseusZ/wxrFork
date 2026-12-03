@@ -5,7 +5,16 @@
 #define WIN32_LEAN_AND_MEAN
 /* The SDK declares DllCanUnloadNow / DllGetClassObject / IsApiSetImplemented /
    GetCurrentPackage*Name / QuerySourceCreateFromKey; wxrsys.dll provides its own versions of them
-   (that is the whole point of the layer), so the SDK declarations are renamed out of the way. */
+   (that is the whole point of the layer), so the SDK declarations are renamed out of the way.
+
+   WXR_SDKNEUTRAL_SHADOWED additionally neutralises the SDK declarations of the ~60 Win10/11
+   APIs that wxrsys.dll re-implements and exports under the same name (OpenProcess,
+   CoCreateInstance, GetSystemDirectoryW, the appmodel package APIs, ...).  The layer's own
+   definitions must win over the SDK's, because the layer's export table is what the loader
+   binds the target UWP app's imports to (src\layer\wxrldr.inc, g_wxr_forced[]).  Only the layer
+   defines this macro: dcomp.dll and wxrstub.dll also include the neutralisation header, but
+   they want the REAL Win7 functions, not the layer's. */
+#define WXR_SDKNEUTRAL_SHADOWED
 #include "wxr_sdkneutral_begin.h"
 #include <windows.h>
 #include <commctrl.h>
@@ -21,6 +30,7 @@
 #include "wxr_sdkneutral_end.h"
 #include "wxr_compat.h"
 #include "wxr_hstring.h"
+#include "wxrlog.h"
 
 typedef LONG NTSTATUS;
 #define STATUS_SUCCESS            ((NTSTATUS)0)
@@ -37,27 +47,35 @@ typedef LONG NTSTATUS;
 #define ERROR_NO_PACKAGE_ID       15700
 
 /* ---------------- logging ----------------
-   Retail builds (build.ps1 retail, -DWXR_RETAIL) log nothing: slog returns before formatting, so wxrsys.log is never written. */
+   The log engine lives in wxrlog.c and implements the "failure only" policy:
+   every line goes into a bounded in-memory ring, and the disk is touched only
+   when the app fails (Retail) or on every line (Debug/Release).
+   See wxrlog.h for the contract and trash\FASE4-DIAGNOSTICO.md for the design. */
 static CRITICAL_SECTION g_cs; static int g_cs_init;
 /* keeps the caller's last error: opening the log file sets ERROR_ALREADY_EXISTS, which turned CreateStateSubcontainer's "not found"
    into "already exists" (Clock's ApplicationData containers could not be created) */
 static void slog(const char *fmt, ...) {
-  static LONG n; char b[512]; va_list ap; FILE *f; char path[MAX_PATH]; char *p; DWORD le;
-#ifdef WXR_RETAIL
-  (void)fmt; return;
-#endif
+  static LONG n; char b[512]; va_list ap; DWORD le;
   le = GetLastError();
   if (InterlockedIncrement(&n) > 40000) return;
   va_start(ap, fmt); _vsnprintf(b, sizeof b - 1, fmt, ap); va_end(ap); b[sizeof b - 1] = 0;
   if (!strncmp(b, "[shell]", 7) || !strncmp(b, "[win]", 5) || !strncmp(b, "[rgaf]", 6)) { char d[560]; _snprintf(d, sizeof d - 2, "%s\n", b); OutputDebugStringA(d); }   /* shows up inline in wxrrun's log */
-  { HMODULE self = NULL; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)slog, &self);
-    GetModuleFileNameA(self, path, MAX_PATH); p = strrchr(path, '\\'); if (p) *p = 0; strcat(path, "\\wxrsys.log"); }
-  { static DWORD t0; DWORD t = GetTickCount(); if (!t0) t0 = t; t -= t0;   /* "[tid] s.mmm text": time since the first log line */
-    f = fopen(path, "a"); if (f) { fprintf(f, "[%lu] %lu.%03lu %s\n", GetCurrentThreadId(), t / 1000, t % 1000, b); fclose(f); } }
+  wxr_log_line(NULL, b);
   SetLastError(le);
 }
 __declspec(dllexport) void WINAPI WxrLog(const char *s) { if (s) slog("%s", s); }   /* wxrstub's rt_log writes here too */
 #define STUB_LOG(n) slog("[stub] %s called", n)
+
+/* ---- failure reporting (mandato: "logs que muestren cuando una app falla y el por que") ----
+   The layer runs inside the app; the broker (wxrsvc) owns the app's lifetime and is the only
+   place that knows *which* app died.  The broker calls WxrLogFailure via the exported symbol
+   when the app goes down, and the layer writes the record to <root>\Logs\failures.log and
+   flushes the in-memory ring so the lines that led to the death are on disk as well.
+   The layer also calls it itself when it detects an unrecoverable failure. */
+__declspec(dllexport) void WINAPI WxrLogFailure(const char *app, const char *aumid, const char *exe,
+                                                const char *phase, const char *hr, const char *detail) {
+  wxr_log_failure(app, aumid, exe, phase, hr, detail);
+}
 
 /* Called by the loader's logging thunks for imports nobody implements (r11 = name). Returns 0.
    The assembler entry point WxrUnimpl lives in wxrsys_asm.asm and calls this function, so it must have
@@ -81,6 +99,28 @@ static void obj_type_name(HANDLE h, char *out, size_t n);
 __declspec(dllexport) HANDLE WINAPI WxrCreateFileW(LPCWSTR n, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD fl, HANDLE tmpl);
 __declspec(dllexport) HMODULE WINAPI WxrGetModuleHandleW(LPCWSTR n);
 __declspec(dllexport) HMODULE WINAPI WxrLoadLibraryExW(LPCWSTR n, HANDLE file, DWORD fl);
+
+/* ---- forward declarations for the APIs the layer re-implements (FASE 5 / 5.2.3) ----
+   The layer deliberately re-implements a set of Win10/11 APIs that Win7 lacks or behaves differently
+   (OpenProcess with PROCESS_QUERY_LIMITED_INFORMATION semantics, the COM interposition points, the
+   appmodel package APIs, ...).  The SDK declares those names with __declspec(dllimport); the layer's
+   own definitions carry __declspec(dllexport), which used to produce 62 C4273 + 8 C4024-style
+   "inconsistent DLL linkage" warnings.
+
+   The SDK declarations are neutralised in wxr_sdkneutral_begin.h / wxr_sdkneutral_end.h (the same
+   mechanism the project already used for DllCanUnloadNow & friends), so the layer's definitions are
+   now the only ones and the warnings are gone.
+
+   These three need one extra step: they are *called* by an .inc that is included BEFORE the .inc
+   that defines them (wxrdx.inc -> wxrcompat.inc, wxrapisets.inc -> wxrcompat.inc,
+   wxrwin8.inc -> wxrscm.inc).  Without a prototype MSVC would assume "int (...)" (C4013) and then
+   reject the real definition (C2375).  The declarations below carry __declspec(dllexport) so that
+   they match the definitions exactly - the same pattern the layer already uses for
+   GetCurrentPackageFamilyName (see wxrapisets.inc). */
+__declspec(dllexport) UINT WINAPI GetSystemDirectoryW(LPWSTR buf, UINT cch);
+__declspec(dllexport) HRESULT WINAPI CoWaitForMultipleHandles(DWORD flags, DWORD timeout, ULONG n, LPHANDLE h, LPDWORD idx);
+__declspec(dllexport) VOID WINAPI RaiseFailFastException(PEXCEPTION_RECORD r, PCONTEXT c, DWORD flags);
+
 #include "wxrntdll.inc"
 #include "wxrdevquery.inc"
 #include "wxrapisets.inc"

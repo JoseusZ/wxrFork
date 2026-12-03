@@ -408,7 +408,7 @@ static void ep_cmp(EP *e, EV *r)
         ep_add(e, &b); if (e->err) return; if (!ev_isval(r) || !ev_isval(&b)) { FAIL(e, 1); return; }
         any = r->any || b.any; x = r->v[0]; y = b.v[0];
         if (k == 2 || k == 3) { int n = r->n > b.n ? r->n : b.n, eq = 1; for (i = 0; i < n; i++) if (r->v[r->n == 1 ? 0 : i] != b.v[b.n == 1 ? 0 : i]) eq = 0; res = (float)(k == 2 ? eq : !eq); }
-        else res = k == 0 ? x <= y : k == 1 ? x >= y : k == 4 ? x < y : x > y;
+        else res = k == 0 ? (float)(x <= y) : k == 1 ? (float)(x >= y) : k == 4 ? (float)(x < y) : (float)(x > y);
         ev_scalar(r, res); r->any = any; return; }
 }
 static void ep_and(EP *e, EV *r) { ep_cmp(e, r); while (!e->err && ep_eat(e, L"&&")) { EV b; int any; ep_cmp(e, &b); if (e->err) return; if (!ev_isval(r) || !ev_isval(&b)) { FAIL(e, 1); return; } any = r->any || b.any; ev_scalar(r, (r->v[0] != 0 && b.v[0] != 0) ? 1.0f : 0.0f); r->any = any; } }

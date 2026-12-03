@@ -140,6 +140,7 @@
   <ItemGroup>
     <ClCompile Include="../../src/layer/wxrsys.c" />
     <ClCompile Include="../../src/layer/wxr_hstring.c" />
+    <ClCompile Include="../../src/layer/wxrlog.c" />
     <ClInclude Include="../../src/layer/wxractivation.inc" />
     <ClInclude Include="../../src/layer/wxrapisets.inc" />
     <ClInclude Include="../../src/layer/wxraudio.inc" />
@@ -174,6 +175,7 @@
     <ClInclude Include="../../src/layer/wxrwin8.inc" />
     <ClInclude Include="../../src/layer/wxr_compat.h" />
     <ClInclude Include="../../src/layer/wxr_hstring.h" />
+    <ClInclude Include="../../src/layer/wxrlog.h" />
     <MASM Include="../../src/layer/wxrsys_asm.asm" />
   </ItemGroup>
   <!-- MASM: the D3D/DXGI forwarding thunks (src\layer\wxrsys_asm.asm) are hand-written x64 assembly.

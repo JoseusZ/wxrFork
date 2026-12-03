@@ -422,34 +422,50 @@ static void free_list(WCHAR **v, int n) { int i; for (i = 0; i < n; i++) free(v[
 static const WCHAR *arch_name(const WCHAR *a) { if (!a) return L"?"; if (!wcscmp(a, L"9")) return L"x64"; if (!wcscmp(a, L"0")) return L"x86"; if (!wcscmp(a, L"12")) return L"arm64"; return a; }
 
 /* ---------------- which Windows builds WXR can use ----------------
-   The layer needs the real Win10 system binaries (XAML, CoreUI, DirectComposition, the app
-   model).  Any 64-bit Windows 10 2004 (19041) or newer build has them, but the *behaviour* of a
-   few internals differs between builds, so the build is checked instead of being assumed.
+       The layer needs the real Win10 system binaries (XAML, CoreUI, DirectComposition, the app
+       model).  Any 64-bit Windows 10 2004 (19041) or newer build has them, but the *behaviour* of a
+       few internals differs between builds, so the build is checked instead of being assumed.
 
-   Verified working (the "tested" tier): 19041.3803 (the 22H2 enablement of Windows 10 2004).
-   Every other 64-bit build from 19041 on is accepted with a warning: newer builds keep the
-   private interfaces the layer relies on, but setup says so instead of pretending it is tested. */
+       Verified working (the "tested" tier): 19041.3803 (the 22H2 enablement of Windows 10 2004).
+       Other 64-bit Windows 10 builds from 19041 up to and including 20348 (Windows 10 21H2) are
+       accepted with a warning: they keep the private interfaces the layer relies on, but setup says
+       so instead of pretending it is tested.
 
-#define WXR_BUILD_MIN      19041      /* Windows 10 2004: the first build WXR was designed for */
-#define WXR_BUILD_TESTED   19041      /* the build the layer was actually verified against   */
+       Windows 11 (build 22000 and up) is NOT supported.  The layer implements the Windows 10 2004
+       private interfaces -- src\dcomp\src\comp_core.c and comp_visual.c both document that they
+       target "19041 XAML" specifically -- so loading a Windows 11 XAML / dcomp.dll against them
+       would fail in opaque ways.  Setup therefore rejects Windows 11 with an explicit message
+       instead of extracting an environment that cannot work.  --any-build overrides this for a
+       user who knows the risks. */
 
-/* Parses "<build>" or "<build>.<spbuild>" into a build number.  Returns 0 if it is not a number. */
-static unsigned build_num(const WCHAR *s) {
-    unsigned v = 0;
-    if (!s || !*s) return 0;
-    while (*s >= L'0' && *s <= L'9') { v = v * 10 + (unsigned)(*s++ - L'0'); }
-    return v;
-}
-/* Classifies an image build for WXR:
-     2 = a build listed in data\isos.txt (explicitly tested)
-     1 = a 64-bit build WXR supports but that was not tested (warning, not an error)
-     0 = not usable (error) */
-static int build_tier(const WCHAR *b, const WCHAR *arch) {
-    unsigned n = build_num(b);
-    if (!n || !arch || wcscmp(arch, L"x64")) return 0;
-    if (n < WXR_BUILD_MIN) return 0;
-    return 1;
-}
+   #define WXR_BUILD_MIN      19041      /* Windows 10 2004: the first build WXR was designed for */
+   #define WXR_BUILD_TESTED   19041      /* the build the layer was actually verified against   */
+   #define WXR_BUILD_MAX      20348      /* Windows 10 21H2: the last Windows 10 WXR supports   */
+   #define WXR_BUILD_WIN11    22000      /* Windows 11 21H2: the first Windows 11 build          */
+
+   /* Parses "<build>" or "<build>.<spbuild>" into a build number.  Returns 0 if it is not a number. */
+   static unsigned build_num(const WCHAR *s) {
+       unsigned v = 0;
+       if (!s || !*s) return 0;
+       while (*s >= L'0' && *s <= L'9') { v = v * 10 + (unsigned)(*s++ - L'0'); }
+       return v;
+   }
+   /* Classifies an image build for WXR.  This is the single source of truth: both "inspect" and
+      "extract" go through it, so they can never disagree about the same image.
+        2 = a build listed in data\isos.txt (explicitly tested)
+        1 = a 64-bit Windows 10 build WXR supports but that was not tested (warning, not an error)
+        0 = not usable (error) */
+   static int build_tier(const WCHAR *b, const WCHAR *arch) {
+       unsigned n = build_num(b);
+       if (!n || !arch || wcscmp(arch, L"x64")) return 0;
+       if (n < WXR_BUILD_MIN) return 0;
+       if (n >= WXR_BUILD_WIN11) return 0;     /* Windows 11: not supported, see the note above */
+       return 1;
+   }
+   /* True when the build is a Windows 11 build, which WXR does not support at all. */
+   static int build_is_win11(const WCHAR *b) {
+       return build_num(b) >= WXR_BUILD_WIN11;
+   }
 /* Human-readable name of a build, for the messages. */
 static const WCHAR *build_label(unsigned n) {
     if (n >= 26200) return L"Windows 11 25H2 or newer";
@@ -520,6 +536,17 @@ static int cmd_check(const WCHAR *which) {
     if (wim_load(why)) chk(1, L"wimlib (libwim-15.dll) loaded"); else chk(0, L"wimlib: %ls", why);
     { WCHAR **l = read_list(L"files.txt", NULL, &n); chk(n > 0, L"data\\files.txt: %d entries", n); free_list(l, n);
       l = read_list(L"isos.txt", NULL, &n); chk(n > 0, L"data\\isos.txt: %d supported image(s)", n); free_list(l, n); }
+    /* The build gate, spelled out, so it can be checked without an ISO in hand. */
+    { WCHAR **l = read_list(L"isos.txt", NULL, &n); int k; WCHAR num[16];
+      for (k = 0; k < n; k++) { WCHAR a[64], r[32];
+          if (swscanf(l[k], L"%63ls %31ls", a, r) != 2) continue;
+          info(L"  tested image: %ls %ls (build %u)", a, r, build_num(a)); }
+      free_list(l, n);
+      info(L"  accepted with a warning: 64-bit Windows 10 builds %u to %u", WXR_BUILD_MIN, WXR_BUILD_MAX);
+      info(L"  not supported: Windows 11 (build %u and up), and anything below build %u", WXR_BUILD_WIN11, WXR_BUILD_MIN);
+      _snwprintf(num, 16, L"%u", WXR_BUILD_MIN); data(L"buildmin", num);
+      _snwprintf(num, 16, L"%u", WXR_BUILD_MAX); data(L"buildmax", num);
+      _snwprintf(num, 16, L"%u", WXR_BUILD_WIN11); data(L"buildwin11", num); }
     if (!which) check_root();
 summary:
     info(L"%d problem(s), %d warning(s)", g_fail, g_warnings);
@@ -531,16 +558,37 @@ summary:
 #define NEED_FREE_GB 6       /* extraction copies install.esd (4-5 GB) into <root>\Temp before unpacking */
 #define WANT_FREE_GB 10      /* room for apps */
 static int check_root(void) {
-    WCHAR drive[4] = { g_root[0], ':', '\\', 0 }, s[32], st[64] = L""; ULARGE_INTEGER fr; int extracted = 0;
+    WCHAR drive[4] = { g_root[0], ':', '\\', 0 }, s[32], st[64] = L""; ULARGE_INTEGER fr; int extracted = 0, nisos = 0;
     info(L"Checking the install folder %ls", g_root);
     data(L"path", g_root);
     if (exists(g_root) && !is_dir(g_root)) { data(L"root", L"file"); chk(0, L"%ls is a file, not a folder", g_root); return 0; }
     if (is_wxr_root()) {
+        WCHAR bld[64] = L"", ed[64] = L"";
         ini_get(L"image", L"state", st, 64); extracted = !wcscmp(st, L"extracted");
         data(L"root", L"existing"); data(L"image", st[0] ? st : L"none");
         { int i; for (i = 0; i < NCOMP; i++) { WCHAR k[32]; _snwprintf(k, 32, L"comp.%ls", k_comp[i]); data(k, comp_on(i) ? L"1" : L"0"); }
           data(L"uwpfiles", uwp_present() ? L"1" : L"0"); }
         chk(1, L"%ls holds a WXR installation (image: %ls): setup repairs or updates it", g_root, st[0] ? st : L"none");
+        /* Which Windows build the environment was built from, and does it still match what the
+           layer supports?  The build was recorded by "extract" in the image\build key. */
+        ini_get(L"image", L"build", bld, 64); ini_get(L"image", L"edition", ed, 64);
+        if (bld[0]) {
+            unsigned bn = build_num(bld);
+            data(L"build", bld);
+            data(L"buildlabel", build_label(bn));
+            if (ed[0]) data(L"edition", ed);
+            if (build_is_win11(bld)) chk(0, L"the installed Windows 10 files are build %ls (%ls), which WXR does not support: the layer implements the Windows 10 2004 (build %u) private interfaces and Windows 11 needs its own", bld, build_label(bn), WXR_BUILD_MIN);
+            else if (!build_tier(bld, L"x64")) chk(0, L"the installed Windows 10 files are build %ls (%ls), which WXR does not support: WXR needs a 64-bit Windows 10 2004 (build %u) or newer image", bld, build_label(bn), WXR_BUILD_MIN);
+            else {
+                int listed = 0; WCHAR **l = read_list(L"isos.txt", NULL, &nisos);
+                int k; for (k = 0; k < nisos; k++) { WCHAR a[64], r[32]; if (swscanf(l[k], L"%63ls %31ls", a, r) == 2 && !wcscmp(a, bld) && !wcscmp(r, L"x64")) { listed = 1; break; } }
+                free_list(l, nisos);
+                if (listed) chk(1, L"the installed Windows 10 files are build %ls (%ls): a build WXR was tested against", bld, build_label(bn));
+                else chk(-1, L"the installed Windows 10 files are build %ls (%ls): supported, but not the build WXR was tested against (%u)", bld, build_label(bn), WXR_BUILD_TESTED);
+            }
+        } else if (extracted) {
+            chk(-1, L"the installed Windows 10 files have no recorded build: re-run \"wxrsetup extract\" to record it");
+        }
     } else if (is_dir(g_root) && !dir_empty(g_root)) {
         data(L"root", L"notempty"); chk(0, L"%ls already exists and has other files in it: choose an empty or new folder", g_root); return 0;
     } else {
@@ -574,9 +622,9 @@ static void xml_tag(const WCHAR *from, const WCHAR *to, const WCHAR *tag, WCHAR 
     b = wcsstr(a, close); if (!b || b > to) return;
     n = (int)(b - a); if (n >= cap) n = cap - 1; wcsncpy(out, a, n); out[n] = 0;
 }
-static int cmd_inspect(const WCHAR *path) {
+static int cmd_inspect(const WCHAR *path, const WCHAR *edition) {
     WCHAR p[MAX_PATH], why[256], **isos = NULL; const WCHAR *ext; Src s; BYTE hdr[208]; WCHAR *xml = NULL; int nisos = 0, rc = 1, i, pro = 0, best = 0;
-    ULONGLONG xoff, xlen; WCHAR verdict_build[64] = L"";
+    ULONGLONG xoff, xlen; WCHAR verdict_build[64] = L""; int verdict_win11 = 0, have_edition = 0; const WCHAR *want = edition ? edition : L"Professional";
     memset(&s, 0, sizeof s); s.h = INVALID_HANDLE_VALUE;
     if (!path) { err(L"inspect needs a file (.iso, .esd or .wim)"); return 2; }
     if (!GetFullPathNameW(path, MAX_PATH, p, NULL) || !exists(p) || is_dir(p)) { chk(0, L"file not found: %ls", path); return 1; }
@@ -609,15 +657,17 @@ static int cmd_inspect(const WCHAR *path) {
             _snwprintf(id, 48, L"%ls.%ls", b, sp);
             for (i = 0; i < nisos; i++) { WCHAR a[64], r[32]; if (swscanf(isos[i], L"%63ls %31ls", a, r) == 2 && !wcscmp(a, id) && !wcscmp(r, arch_name(ar))) known = 1; }
             info(L"  %d  %-22ls %ls, build %ls, %ls", idx, ed, nm, id, arch_name(ar));
-            if (!_wcsicmp(ed, L"Professional")) { pro = 1; lstrcpynW(verdict_build, id, 64); best = known ? 2 : build_tier(b, arch_name(ar)); }
-            else if (!verdict_build[0]) { lstrcpynW(verdict_build, id, 64); best = known ? 2 : build_tier(b, arch_name(ar)); }
+            if (!_wcsicmp(ed, want)) { pro = 1; have_edition = 1; lstrcpynW(verdict_build, id, 64); best = known ? 2 : build_tier(b, arch_name(ar)); verdict_win11 = build_is_win11(b); }
+            else if (!verdict_build[0]) { lstrcpynW(verdict_build, id, 64); best = known ? 2 : build_tier(b, arch_name(ar)); verdict_win11 = build_is_win11(b); }
             n++; cur = next;
         }
         if (!n) { chk(0, L"the image lists no Windows editions"); goto out; }
+        if (!have_edition && edition) { chk(0, L"edition '%ls' is not in this image", edition); goto out; }
         data(L"build", verdict_build); data(L"edition", pro ? L"Professional" : L"first");
         { unsigned bn = build_num(verdict_build);
           if (best == 2) chk(1, L"%ls build %ls x64: supported (tested)", build_label(bn), verdict_build);
           else if (best == 1) { data(L"anybuild", L"1"); chk(-1, L"%ls build %ls x64: WXR was tested on build %u, so setup can try this one", build_label(bn), verdict_build, WXR_BUILD_TESTED); }
+          else if (verdict_win11) { data(L"anybuild", L"1"); chk(0, L"%ls build %ls x64: not supported by WXR -- the layer implements the Windows 10 2004 (build %u) private interfaces and Windows 11 needs its own; use a Windows 10 22H2 ISO", build_label(bn), verdict_build, WXR_BUILD_MIN); }
           else chk(0, L"build %ls is not a 64-bit Windows 10 2004 (build %u) or newer image", verdict_build, WXR_BUILD_MIN); }
         if (!pro && best) chk(-1, L"no Professional edition in the image; setup uses the first one");
         rc = best ? 0 : 1;
@@ -952,7 +1002,12 @@ static int cmd_extract(const WCHAR *src, const WCHAR *edition, int keep_temp, in
       for (i = 0; i < nisos; i++) { WCHAR a[64], r[32]; if (swscanf(isos[i], L"%63ls %31ls", a, r) == 2 && !wcscmp(a, buildid) && !wcscmp(r, ar)) known = 1; }
       info(L"Using edition %d (%ls), build %ls, %ls", image, ed ? ed : L"?", buildid, ar);
       if (!known) {
-          if (build_tier(b, ar)) warn(L"build %ls %ls is not the tested build (%u) but WXR supports 64-bit builds %u and newer; extracting anyway", buildid, ar, WXR_BUILD_TESTED, WXR_BUILD_MIN);
+          /* The same classifier "inspect" uses, so the two commands can never disagree. */
+          if (build_tier(b, ar)) warn(L"build %ls %ls is not the tested build (%u) but WXR supports 64-bit Windows 10 builds %u to %u; extracting anyway", buildid, ar, WXR_BUILD_TESTED, WXR_BUILD_MIN, WXR_BUILD_MAX);
+          else if (build_is_win11(b)) {
+              if (!any_build) { err(L"build %ls %ls is Windows 11, which WXR does not support: the layer implements the Windows 10 2004 (build %u) private interfaces and Windows 11 needs its own; use a Windows 10 22H2 ISO (--any-build extracts it anyway)", buildid, ar, WXR_BUILD_MIN); goto out; }
+              warn(L"build %ls %ls is Windows 11, which WXR does not support; extracting anyway (--any-build)", buildid, ar);
+          }
           else {
               if (!any_build) { err(L"build %ls %ls is not one WXR supports (WXR needs a 64-bit Windows 10 2004 / build %u or newer); --any-build extracts it anyway", buildid, ar, WXR_BUILD_MIN); goto out; }
               warn(L"build %ls %ls is not supported by WXR; extracting anyway (--any-build)", buildid, ar);
@@ -1236,6 +1291,7 @@ static void usage(void) {
             L"  check [system|root]  check this computer (Windows 7 SP1 x64, Platform Update, VxKex, ...)\n"
             L"                    and/or the install folder (empty or WXR, local NTFS, free space)\n"
             L"  inspect <file>    show the Windows editions and build in an ISO / install.esd / install.wim\n"
+            L"                    --edition checks that the requested edition is in the image\n"
             L"  create            create the environment folders (safe to run again)\n"
             L"  extract <file>    take the Windows 10 files from an ISO (or install.esd / install.wim)\n"
             L"  components <list> install the optional components named (uwp, gdk, msa; 'none' = none) and remove the others\n"
@@ -1291,7 +1347,7 @@ int wmain(int argc, WCHAR **argv) {
         if (_wcsicmp(e, g_root)) { err(L"refusing to run: the environment folder is %ls, but the caller expected %ls", g_root, e); return 1; }
     }
     if (!wcscmp(cmd, L"check")) rc = cmd_check(arg);
-    else if (!wcscmp(cmd, L"inspect")) rc = cmd_inspect(arg);
+    else if (!wcscmp(cmd, L"inspect")) rc = cmd_inspect(arg, edition);
     else if (!wcscmp(cmd, L"install-setup")) rc = cmd_install_setup(arg);
     else if (!wcscmp(cmd, L"extract")) {
         int want[NCOMP], uwp;

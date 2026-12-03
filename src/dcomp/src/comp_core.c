@@ -2,9 +2,14 @@
 #include "comp_types.h"
 #include <stdarg.h>
 
-/* ---------------- logging (same file and format as wxrrt's rt_log; we never delete it) ---------------- */
-/* The UI and render threads log while holding g_logcs, so a slow log slows composition (a huge log once changed the Store's
-   behaviour). Hence: one handle kept open, the file is moved to .old when over 32 MB at start, and at most 64 MB per process. */
+/* ---------------- logging ----------------
+   The composition shim has its own log file (wxr_activation.log) because its lines are long and
+   verbose and the UI thread writes them while holding g_logcs.  It now follows the same
+   "failure only" policy as the rest of WXR: in a Retail build nothing reaches the disk while the
+   app works, and the buffered context is flushed only when the app fails.
+   The lines are handed to wxrsys.dll's WxrLog when it is loaded, so they join the same ring
+   buffer and end up in the same file; without wxrsys (standalone use) the private file is still
+   used in the non-Retail builds. */
 static CRITICAL_SECTION g_logcs; static INIT_ONCE g_logonce = INIT_ONCE_STATIC_INIT; static WCHAR g_logpath[MAX_PATH]; static DWORD g_t0;
 static HANDLE g_logf = INVALID_HANDLE_VALUE; static LONGLONG g_logbytes;
 static BOOL CALLBACK log_init(PINIT_ONCE o, PVOID p, PVOID *c)
@@ -21,26 +26,34 @@ static BOOL CALLBACK log_init(PINIT_ONCE o, PVOID p, PVOID *c)
 }
 void comp_log(const char *fmt, ...)
 {
-    char body[1500], line[1600]; va_list ap; DWORD w, n;
+    char body[1500], line[1600]; va_list ap; DWORD n;
 #ifdef WXR_RETAIL
-    (void)fmt; return;   /* retail build: no wxr_activation.log, no debug output */
+    /* retail does not write to the private log file, so the "bytes written" counter is unused */
+#else
+    DWORD w;
 #endif
     InitOnceExecuteOnce(&g_logonce, log_init, NULL, NULL);
     va_start(ap, fmt); _vsnprintf(body, sizeof body - 1, fmt, ap); va_end(ap); body[sizeof body - 1] = 0;
     _snprintf(line, sizeof line - 1, "%6lu t%-5lu [comp] %s", (unsigned long)(GetTickCount() - g_t0), (unsigned long)GetCurrentThreadId(), body); line[sizeof line - 1] = 0;
     n = (DWORD)strlen(line);
+    /* Prefer the layer's log engine: it applies the failure-only policy and keeps one ring
+       buffer for the whole process.  Without wxrsys we keep the private file (Debug/Release). */
+    { typedef void (WINAPI *PLOG)(const char *); static PLOG lg; static int tried;
+      if (!tried) { HMODULE m = GetModuleHandleA("wxrsys.dll"); lg = m ? (PLOG)GetProcAddress(m, "WxrLog") : NULL; tried = 1; }
+      if (lg) { DWORD le = GetLastError(); lg(line); SetLastError(le); return; } }
+#ifdef WXR_RETAIL
+    OutputDebugStringA(line);   /* retail, no wxrsys: nothing on disk */
+#else
     EnterCriticalSection(&g_logcs);
     if (g_logf != INVALID_HANDLE_VALUE && g_logbytes < 64LL * 1024 * 1024) { WriteFile(g_logf, line, n, &w, NULL); g_logbytes += n; }
     LeaveCriticalSection(&g_logcs);
     OutputDebugStringA(line);
+#endif
 }
 /* diagnostics: "<what> <obj> stack: mod+off ..." (first 400 calls) */
 void comp_log_stack(const char *what, void *obj)
 {
     static LONG n; void *fr[12]; USHORT nf, i; char st[600]; int l = 0;
-#ifdef WXR_RETAIL
-    (void)what; (void)obj; return;
-#endif
     if (InterlockedIncrement(&n) > 4000) return;
     nf = RtlCaptureStackBackTrace(1, 12, fr, NULL); st[0] = 0;
     for (i = 0; i < nf && l < 540; i++) { HMODULE m = NULL; char nm[64] = "?";

@@ -567,8 +567,17 @@ static void wa_vt_init(void) {
   for (k = 3; k < 64; k++) wa_tb_vt[k] = wa_ok; wa_tb_vt[0] = wa_sn_qi; wa_tb_vt[1] = wa_sn_ref; wa_tb_vt[2] = wa_sn_ref;
   wa_tb_vt[25] = wa_tb_height; wa_tb_vt[34] = wa_tb_visible; wa_tb_vt[37] = wa_tb_zero; wa_tb_vt[38] = wa_tb_zero;
   for (k = 3; k < 24; k++) wa_holo_vt[k] = wa_ho_any; wa_holo_vt[0] = wa_sn_qi; wa_holo_vt[1] = wa_sn_ref; wa_holo_vt[2] = wa_sn_ref;
-  { static const void *const d[24] = { wa_sn_qi, wa_sn_ref, wa_sn_ref, wa_zero_i32, wa_d_put, wa_d_orient, wa_d_orient, wa_d_scale, wa_d_scale, wa_d_9, wa_event_add, wa_event_remove,
-      wa_event_add, wa_event_remove, wa_d_14, wa_d_15, wa_d_16, wa_d_17, wa_d_18, wa_d_19, wa_d_20, wa_d_21, wa_d_22, wa_d_23 }; memcpy(wa_disp_vt, d, sizeof d); }
+  /* DisplayInformation vtable.  Assigned element by element, like every other adapter vtable in
+     this file, so the slot order stays visible next to the code that fills it.  The previous
+     "static const void *const d[24] = {...}; memcpy(wa_disp_vt, d, sizeof d);" form produced
+     C4090 (different const qualifiers) because the temporary array's elements were const-qualified
+     while wa_disp_vt's are not.  The slot order below is byte-for-byte the one that was there. */
+  wa_disp_vt[0] = wa_sn_qi; wa_disp_vt[1] = wa_sn_ref; wa_disp_vt[2] = wa_sn_ref;
+  wa_disp_vt[3] = wa_zero_i32; wa_disp_vt[4] = wa_d_put; wa_disp_vt[5] = wa_d_orient; wa_disp_vt[6] = wa_d_orient;
+  wa_disp_vt[7] = wa_d_scale; wa_disp_vt[8] = wa_d_scale; wa_disp_vt[9] = wa_d_9; wa_disp_vt[10] = wa_event_add; wa_disp_vt[11] = wa_event_remove;
+  wa_disp_vt[12] = wa_event_add; wa_disp_vt[13] = wa_event_remove; wa_disp_vt[14] = wa_d_14; wa_disp_vt[15] = wa_d_15;
+  wa_disp_vt[16] = wa_d_16; wa_disp_vt[17] = wa_d_17; wa_disp_vt[18] = wa_d_18; wa_disp_vt[19] = wa_d_19; wa_disp_vt[20] = wa_d_20;
+  wa_disp_vt[21] = wa_d_21; wa_disp_vt[22] = wa_d_22; wa_disp_vt[23] = wa_d_23;
   for (k = 3; k < 14; k++) wa_sysnav_vt[k] = wa_ok;
   wa_sysnav_vt[0] = wa_sn_qi; wa_sysnav_vt[1] = wa_sn_ref; wa_sysnav_vt[2] = wa_sn_ref; wa_sysnav_vt[3] = wa_zero_i32; wa_sysnav_vt[7] = wa_false;
   for (k = 8; k < 14; k += 2) { wa_sysnav_vt[k] = wa_event_add; wa_sysnav_vt[k + 1] = wa_event_remove; }

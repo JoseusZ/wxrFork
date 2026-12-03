@@ -485,6 +485,8 @@ static void wxr_start(HINSTANCE self) {
   g_wxr_self = self; InitializeCriticalSection(&g_wxr_cs); g_wxr_log = GetEnvironmentVariableA("WXR_LDRLOG", NULL, 0) != 0;
   GetModuleFileNameW(self, g_wxr_layer, MAX_PATH); if ((s = wcsrchr(g_wxr_layer, L'\\'))) *s = 0;
   if (!GetEnvironmentVariableW(L"WXR_ROOT", g_wxr_root, MAX_PATH)) { lstrcpyW(g_wxr_root, g_wxr_layer); if ((s = wcsrchr(g_wxr_root, L'\\'))) *s = 0; }
+  /* tell the log engine where <root> is: the failure record goes to <root>\Logs\failures.log */
+  { char aroot[MAX_PATH]; WideCharToMultiByte(CP_ACP, 0, g_wxr_root, -1, aroot, MAX_PATH, NULL, NULL); wxr_log_set_root(aroot); }
   _snwprintf(g_wxr_img, MAX_PATH, L"%ls\\Windows\\System32", g_wxr_root); _snwprintf(g_wxr_ovr, MAX_PATH, L"%ls\\Layer\\override", g_wxr_root);
   { UINT (WINAPI *gsd)(LPWSTR, UINT) = (UINT (WINAPI *)(LPWSTR, UINT))GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetSystemDirectoryW"); gsd(g_wxr_sys7, MAX_PATH); }
   drv[0] = g_wxr_root[0]; drv[1] = L':'; drv[2] = 0;

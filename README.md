@@ -260,7 +260,7 @@ un desarrollador de Windows ya tiene instaladas.
 | Build / Compilación | The project was ported from MinGW-w64 + PowerShell to **MSVC + MSBuild**. `WxrFork0.slnx` replaces the old build scripts. / El proyecto se ha portado de MinGW-w64 + PowerShell a **MSVC + MSBuild**. `WxrFork0.slnx` sustituye a los scripts de compilación. |
 | Packaging / Empaquetado | `src\package\package.proj` builds the release folder and the ZIP natively through MSBuild. / `src\package\package.proj` genera la carpeta de release y el ZIP de forma nativa con MSBuild. |
 | Dependencies / Dependencias | The MinGW toolchain is no longer needed; the only external runtime dependency is VxKex, which is unchanged. / La toolchain MinGW ya no es necesaria; la única dependencia externa en tiempo de ejecución es VxKex, que no se ha tocado. |
-| Warnings / Avisos | The MSVC build is warning-clean in the `Retail` configuration and compiles without errors in all of them. / La compilación con MSVC no genera avisos en la configuración `Retail` y compila sin errores en todas. |
+| Warnings / Avisos | The MSVC build compiles without errors in every configuration. The 158 warnings it reports are all inherited from the original sources (mostly `C4273`, a missing-prototype warning that the MinGW build never produced) and are unchanged from the pre-port baseline. / La compilación con MSVC se completa sin errores en todas las configuraciones. Los 158 avisos que reporta proceden todos de los fuentes originales (sobre todo `C4273`, un aviso de prototipo ausente que la compilación con MinGW no producía) y no han variado respecto a la línea base previa al port. |
 | Repository / Repositorio | Internal working documents are kept outside the repository and excluded from git; the repository carries source only. / Los documentos internos de trabajo se guardan fuera del repositorio y quedan excluidos de git; el repositorio solo lleva código fuente. |
 
 ## What has **not** changed / Qué **no** se ha cambiado
@@ -269,14 +269,41 @@ un desarrollador de Windows ya tiene instaladas.
   work is untouched. / **La capa de carga** (`src\layer\`) y su comportamiento con VxKex.
   El trabajo de compatibilidad no se ha tocado.
 - **The command-line tools** (`wxr`, `wxrpkg`, `wxrsetup`, `wxrsvc`, `wxrrun`). Their
-  commands, options and output formats still work as documented above. / **Las
+  commands, options and output formats still work as documented above, with one deliberate
+  exception: `wxrsetup` now validates the Windows image more strictly (see below). / **Las
   herramientas de línea de comandos** (`wxr`, `wxrpkg`, `wxrsetup`, `wxrsvc`, `wxrrun`).
-  Sus comandos, opciones y formatos de salida siguen funcionando como se documenta arriba.
+  Sus comandos, opciones y formatos de salida siguen funcionando como se documenta arriba, con
+  una única excepción deliberada: `wxrsetup` ahora valida la imagen de Windows de forma más
+  estricta (ver más abajo).
 - **The setup wizard** (`WxrInstaller.exe`), which keeps working as before. / **El
   asistente de instalación** (`WxrInstaller.exe`), que sigue funcionando como antes.
 - **Microsoft's own Windows 10 files**, which are still taken from the user's own ISO and
   are never redistributed. / **Los archivos de Windows 10 de Microsoft**, que se siguen
   tomando de la ISO del propio usuario y nunca se redistribuyen.
+
+### Stricter ISO validation / Validación más estricta de la ISO
+
+`wxrsetup` now classifies the Windows image it is given and refuses the ones that cannot work,
+instead of letting them fail later in a confusing way. / `wxrsetup` ahora clasifica la imagen de
+Windows que recibe y rechaza las que no pueden funcionar, en lugar de dejar que fallen después de
+forma confusa.
+
+| Image / Imagen | Result / Resultado |
+|---|---|
+| Windows 10 2004 – 21H2 (build 19041–20348), x64 | Accepted. The tested build (19041) is reported as such; other builds are accepted with a warning. / Aceptada. La build probada (19041) se indica como tal; las demás se aceptan con un aviso. |
+| Windows 11 (build 22000 and up) | **Rejected** with an explanatory message: the compatibility layer implements the Windows 10 2004 (build 19041) private interfaces, so a Windows 11 XAML / `dcomp.dll` cannot match them. Use a Windows 10 22H2 ISO. / **Rechazada** con un mensaje explicativo: la capa de compatibilidad implementa las interfaces privadas de Windows 10 2004 (build 19041), así que un XAML / `dcomp.dll` de Windows 11 no encaja con ellas. Usa una ISO de Windows 10 22H2. |
+| Older than build 19041, or not x64 | Rejected, as before. / Rechazada, como antes. |
+
+The check can be run at any time and reports what it found: / La comprobación se puede ejecutar
+en cualquier momento e informa de lo que ha encontrado:
+
+```
+wxrsetup check
+wxrsetup check --root C:\WXR
+```
+
+`--any-build` still overrides the image check for users who know what they are doing.
+/ `--any-build` sigue anulando la comprobación de la imagen para quien sepa lo que hace.
 
 ## Credits / Créditos
 

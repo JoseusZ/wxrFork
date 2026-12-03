@@ -46,6 +46,10 @@ RegOpenKeyExW = WxrRegOpenKeyExW
 LoadLibraryW = WxrLoadLibraryW
 SetLayeredWindowAttributes = WxrSetLayeredWindowAttributes
 WxrUnimpl
+; Diagnostics (FASE 4): the broker calls this when an app it started dies, so the failure
+; record and the buffered log context are written to disk.  In a Retail build this is the
+; ONLY thing that ever reaches the disk.
+WxrLogFailure
     CreateUri = WxrCreateUri
     GetDoubleClickTime = WxrGetDoubleClickTime
 FindResourceExW = WxrFindResourceExW
@@ -63,3 +67,9 @@ WxrGetActivatedEventArgs
 WindowsCreateString
 WindowsGetStringRawBuffer
 WindowsGetStringLen
+; COM server entry points of the MF property handler (src\layer\wxrprop.inc).  They MUST stay
+; exported - the layer registers as the Win10 propsys MF property handler and the shell loads it
+; through CoGetClassObject - but they are exported on purpose, so they are listed here as PRIVATE
+; instead of being exported only through __declspec(dllexport).  That is what LNK4104 asks for.
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

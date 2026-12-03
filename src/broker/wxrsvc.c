@@ -13,6 +13,32 @@ static void L(const char *f, ...) { (void)f; }
 static void L(const char *f, ...) { char b[600]; va_list a; va_start(a, f); _vsnprintf(b, 599, f, a); va_end(a); b[599] = 0; printf("%s\n", b); fflush(stdout); if (lf) { fprintf(lf, "%s\n", b); fflush(lf); } }
 #endif
 #include <stdarg.h>
+/* ---- failure-only logging (FASE 4) ----------------------------------------------------
+   The broker must be silent while things work, but it MUST say why an activation failed: that
+   is the difference between "the Store did nothing" and "the Store could not start the app
+   because VxKex is not enabled for it".  The activation errors are therefore written to
+   <root>\Logs\failures.log (the same file the app watchdog uses), and the routine activation
+   chatter stays in the console/wxrsvc.log exactly as before (i.e. only in the non-Retail builds).
+   This keeps the Retail install clean while satisfying the owner's mandate. */
+static char g_svc_root[MAX_PATH] = "C:\\WXR";
+static void svc_set_root(const char *root) { if (root) lstrcpynA(g_svc_root, root, MAX_PATH); }
+static void svc_log_failure(const char *app, const char *aumid, const char *exe, const char *phase, const char *hr, const char *detail)
+{
+    char dir[MAX_PATH], path[MAX_PATH], rec[4096], ts[40]; SYSTEMTIME st; FILE *f;
+    _snprintf(dir, sizeof dir, "%s\\Logs", g_svc_root); dir[MAX_PATH - 1] = 0;
+    CreateDirectoryA(dir, NULL);
+    _snprintf(path, sizeof path, "%s\\failures.log", dir); path[MAX_PATH - 1] = 0;
+    GetLocalTime(&st);
+    _snprintf(ts, sizeof ts, "%04u-%02u-%02u %02u:%02u:%02u.%03u", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    ts[sizeof ts - 1] = 0;
+    _snprintf(rec, sizeof rec, "%s\tapp=%s\taumid=%s\texe=%s\tphase=%s\thr=%s\t%s\n",
+              ts, app ? app : "?", aumid ? aumid : "?", exe ? exe : "?", phase ? phase : "?", hr ? hr : "?", detail ? detail : "");
+    rec[sizeof rec - 1] = 0;
+    f = fopen(path, "a");
+    if (!f) return;
+    fputs(rec, f);
+    fclose(f);
+}
 static LONG WINAPI vh(EXCEPTION_POINTERS *e) {
   DWORD c = e->ExceptionRecord->ExceptionCode;
   if (c >= 0xC0000000u || c == 0xE0464645) { HMODULE m = NULL; char nm[MAX_PATH] = "?"; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)e->ExceptionRecord->ExceptionAddress, &m); if (m) GetModuleFileNameA(m, nm, MAX_PATH);
@@ -69,9 +95,15 @@ int main(int argc, char **argv) {
     if (argc > stopa && !strcmp(argv[stopa], "stop")) { HANDLE e = OpenEventA(EVENT_MODIFY_STATE, FALSE, "Local\\wxrsvc.stop"); if (e) { SetEvent(e); puts("stop signalled"); } else puts("not running"); return 0; }
       { HANDLE e = OpenEventA(SYNCHRONIZE, FALSE, "Local\\wxrsvc.stop"); if (e) { puts("already running"); CloseHandle(e); return 0; } }   /* one broker per session */
 #ifndef WXR_RETAIL
-      _snprintf(p, MAX_PATH, "%s\\Logs\\wxrsvc.log", root); lf = fopen(p, "w");
+      /* the log is opened in APPEND mode (it used to truncate it on every start, which lost the
+         history of the session that was being debugged) and rotated when it grows past 2 MB */
+      _snprintf(p, MAX_PATH, "%s\\Logs\\wxrsvc.log", root);
+      { char dir[MAX_PATH]; _snprintf(dir, sizeof dir, "%s\\Logs", root); CreateDirectoryA(dir, NULL);
+        { FILE *t = fopen(p, "rb"); if (t) { fseek(t, 0, SEEK_END); if (ftell(t) > 2L * 1024L * 1024L) { char o[MAX_PATH]; _snprintf(o, sizeof o, "%s.1", p); DeleteFileA(o); MoveFileA(p, o); } fclose(t); } }
+        lf = fopen(p, "a"); }
 #endif
       lstrcpynA(g_broker_root, root, MAX_PATH);
+      svc_set_root(root);   /* the failure record goes to <root>\Logs\failures.log */
       AddVectoredExceptionHandler(1, vh);
       SetEnvironmentVariableA("WXR_LOADER", "1"); SetEnvironmentVariableA("WXR_ROOT", root);
       _snprintf(sysd, MAX_PATH, "%s\\Layer", root); SetDllDirectoryA(sysd);
