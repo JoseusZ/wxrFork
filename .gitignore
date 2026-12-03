@@ -17,6 +17,7 @@ obj/
 *.user
 *.suo
 .vs/
+trash/
 
 # Native build products
 *.exe
