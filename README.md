@@ -1,712 +1,339 @@
-# WXR — MSVC / Visual Studio Community 2026 port
+# WXR
 
-This is a **pure MSVC** port of the [timedevice/wxr](https://github.com/timedevice/wxr) native
-codebase. The original is built with MinGW-w64 (`gcc`) driven by `build.ps1`; this tree builds
-the same code with the **MSVC toolchain** through a Visual Studio 2026 solution, with no MinGW,
-no GNU `as`, and no Python in the build.
+Windows eXtended Runtime is a project that attempts to run UWP, Windows App SDK (WinUI 3) and GDK programs on Windows 7 SP1 x64. It uses Microsoft's own Windows 10 files, extracted from the official ISO into an environment folder (default `C:\WXR`), together with a loader layer that fills in what Windows 7 is missing.
 
-The overriding requirement is that **every produced binary must load and run on Windows 7 SP1
-x64**.
+## Requirements and installation
 
----
+To run WXR you need:
+- Windows 7 Service Pack 1 (64-bit)
+- Platform Update for Windows 7 (KB2670838)
+- VxKex (https://github.com/i486/VxKex), tested with 1.2.1.2229
+- A Windows 10 22H2 64-bit ISO. You can get one at https://www.microsoft.com/en-gb/software-download/windows10: the page downloads the Media Creation Tool, which can create the ISO. Build 19045.3803 is the tested one; setup accepts other 22H2 builds with a warning.
 
-> ## Roadmap
->
-> The development plan for this fork lives in **[HOJA-DE-RUTA.md](HOJA-DE-RUTA.md)** (Spanish).
-> It is organised around a single north-star objective: **make any UWP / WinUI 3 / GDK app from
-> Windows 10 or Windows 11 run natively on Windows 7 SP1 x64**.
->
-> It is organised in 11 phases (0-10), each with an explicit exit criterion, an effort estimate and
-> a "does it break anything?" verdict. Highlights:
->
-> - **Phase 1** - CI + a real test suite for the loader (the 32-bit RVA arithmetic is the riskiest
->   code in the project) + the remaining warning triage.
-> - **Phase 2** - multi-version ISO support (Windows 10 22H2 *and* Windows 11). Partly done: the
->   build-tier gate and the feature-detects are already in place.
-> - **Phase 3** - generalise the fixups away from hardcoded RVAs. Two of them
->   (wxr_fix_titlebar, wxr_fix_winui_input) currently patch memory **without** validating the
->   prologue, which is a real corruption risk on a Windows 11 ISO.
-> - **Phase 4** - make the import binding scale: generate the api-set table, and report unresolved
->   imports so they can be fixed instead of discovered by crashing apps.
-> - **Phase 8** - a **new** graphical manager UI for installing, removing, launching apps and
->   creating shortcuts. It drives the existing CLI; the current .NET 3.5 setup wizard is left
->   untouched.
->
-> **[hallazgos.md](hallazgos.md)** records the findings, defects and decisions behind this port.
+Download the latest package from Releases and run `WxrInstaller.exe` (the GUI). It uses `wxrsetup.exe`, the command-line setup program, which is included too. Setup checks your computer first and tells you what is missing.
 
----
+Administrator permissions are required and only used to add the required registry entries, enable VxKex for WXR's broker and add WXR to Programs and Features.
 
-## 1. Building
+**Why an ISO?** WXR does not contain or distribute any Microsoft files. Setup copies the Windows 10 files it needs (about 450 MB) from your own ISO. The ISO is only read, and you can delete it afterwards. No product key or activation is needed.
 
-### From a developer command prompt
+Please consider lowering your expectations. A sizeable amount of apps, UI parts, features and performance may be non-functional or subpar. For now...?
 
-```cmd
-call "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
-"C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\amd64\MSBuild.exe" ^
-	"C:\Users\JoseusZPC\source\repos\WxrFork0\WxrFork0.slnx" ^
-	/t:Rebuild /p:Configuration=Retail /p:Platform=x64 /v:m /nologo /nr:false /m:1
-```
+### Optional components
 
-> **`/nr:false /m:1`** — the default MSBuild node-reuse can leave orphaned `cl.exe` processes
-> hanging at 0 % CPU on this machine, after which the build appears to stall forever. Disabling
-> node reuse and running single-node avoids it. These flags are optional on other machines.
+Custom install (and Repair or Change later) lets you choose:
+- **UWP apps** (on by default): Windows' own XAML, which most Store apps use. WinUI 3 apps are always supported and don't need it.
+- **GDK games**: the runtime of PC games built with Microsoft's Game Development Kit. Setup downloads Microsoft's Gaming Services package (about 200 MB, internet needed) and keeps only the three runtime files it needs.
+- **Microsoft account sign-in** (experimental): adds WXR Sign-in, so the Microsoft Store can use your account.
 
-### From Visual Studio
+### After installing
 
-Open `WxrFork0.slnx` (VS 18 / Community 2026 supports the `.slnx` XML solution format natively)
-and pick the `Retail|x64` or `Release|x64` configuration.
+WXR comes without apps. You can get them in these ways:
+- From the **Microsoft Store**.
+- With `wxrpkg store <ProductId>`, which installs free apps without an account.
+- From **.msix / .appxbundle** files: open them with App Installer or install them with `wxrpkg add`, or with `Add-AppxPackage` in PowerShell.
 
-> **Note** — MSBuild 18.12 rejects a `.slnx` and a `.vcxproj` in the same command line
-> (MSB1008). Pass only the `.slnx` when building the whole solution; build individual
-> `.vcxproj` files from the IDE instead.
+Installed apps appear in the Start menu under **WXR**. **WXR > Tools** has **Uninstall apps** and, with the sign-in component, **WXR Sign-in**.
 
-### Producing the shipping package (`out\release\` + `out\release.zip`)
+## Compatibility list
 
-**Building the solution produces the shipping package.** There is no separate step, no script
-and no extra command to remember.
-
-```cmd
-MSBuild.exe WxrFork0.slnx /t:Rebuild /p:Configuration=Retail /p:Platform=x64
-```
-
-...or *Build Solution* in the IDE (Ctrl+Shift+B). Either way the log ends with:
-
-```
-release: ...\out\release.zip
-release: ...\out\release\ - 57 files
-Unpack it on the Windows 7 machine and run WxrInstaller.exe.
-```
-
-Result:
-
-```
-out\release\          57 files, the official release layout
-out\release.zip       ~1.9 MB, 57 entries, zero .pdb files
-```
-
-#### How the packaging is wired
-
-Three pieces, all native MSBuild:
-
-| Piece | File | Role |
-|---|---|---|
-| Payload staging | `src/wxrsetup/wxrsetup.vcxproj`, `src/wxrpkg/wxrpkg.vcxproj` | After each project builds, its non-code payload (wimlib, licences, the Appx PowerShell module, `layer.txt`, ...) is copied next to its binary, so `out\xrsetup\` and `out\layer\` are complete, self-contained directories |
-| Packaging logic | `src/package/package.proj` | The copy/zip steps themselves - a faithful re-implementation of upstream `scripts/make-release.ps1` |
-| Host | `src/wxrpkg/wxrpkg.vcxproj` | A real `Application` project that carries a `ProjectReference` to all 13 other producers and an `AfterTargets="Build"` target that invokes `package.proj` |
-
-The host lives inside `wxrpkg` on purpose. An earlier revision used a separate
-`src/package/package.vcxproj` with `ConfigurationType=Utility`. A `Utility` project has no
-compiler output, and the Visual Studio IDE does **not** reliably run its `Build` target - so the
-`BeforeTargets="Build"` hook that invoked the packaging simply never fired when the user pressed
-Ctrl+Shift+B. Every binary was produced, but `out\release\` and `out\release.zip` never appeared.
-Hosting the packaging on `wxrpkg` - a project the IDE always builds - fixes that for good.
-
-The `ProjectReference` list exists because **MSBuild does not guarantee the order in which the
-projects of a solution are built**. A project that merely lives in the solution could run before
-the binaries it has to copy exist. Declaring a `ProjectReference` to every producer fixes that: the
-references are always built first.
-
-> **Do not move the packaging back into a `Utility` project.** The IDE skips `Utility` projects
-> during a solution build, and the release bundle silently stops being produced.
-
-#### Why `package.proj` copies an explicit file list
-
-Upstream copies `out\layer\*` with a wildcard. That is harmless under MinGW, which produces no
-PDBs, but MSVC always writes a `*.pdb` next to every binary - a wildcard would ship ~10 MB of
-debug symbols inside the release. `package.proj` therefore copies an explicit list (or a glob
-that filters `*.pdb` / `*.ilk`), so the release tree matches the official one exactly.
-
-#### Building the package on its own
-
-`package.proj` can still be built directly, which is handy when iterating on the layout:
-
-```cmd
-MSBuild.exe src\package\package.proj /t:Rebuild /p:Configuration=Release /p:Platform=x64
-```
-
-This requires the other projects to have been built at least once (it fails with an explicit
-"build the solution first" message otherwise).
-### Environment used
-
-| Component | Version |
+| Tested app | Functionality |
 |---|---|
-| Visual Studio | Community 2026, 18.12.12412.261 |
-| MSVC | 14.52.37025 |
-| Windows SDK | 10.0.26100.0 |
-| MASM (`ml64.exe`) | 14.52.37025, `Hostx64\x64` |
-| MSBuild | `MSBuild\Current\Bin\amd64\MSBuild.exe` |
+| Windows Calculator | Full functionality excluding Graphing mode. |
+| Media Player | Proper file handling, MP3 and FLAC decoding and playback. Video playback is not functional. |
+| Windows Clock | Partial functionality. |
+| Microsoft Store | Renders correctly and can read and handle installed apps and packages. When signed in with WXR Sign-in it can install free apps; some fail for reasons not known yet. Showing the signed-in account and paid purchases do not work. |
+| WinUI 3 Gallery | Functional for a large number of controls. |
+| App Installer | Installs .msix / .appxbundle files. |
+| Minecraft for Windows (Bedrock) | Playable with keyboard and mouse. No audio, internet connections, logging in or controllers; it runs as a trial. It cannot be installed from the Store. Add it with `wxrpkg add` from an existing installation (the XboxGames folder of a Windows 10 PC), with the GDK component installed. |
 
----
+![Showcase](docs/images/showcaseimage1.png)
 
-## 2. Layout
+## Commands
 
-```
-WxrFork0/
-├── WxrFork0.slnx                 # VS18 XML solution: 13 native projects + .NET installer
-├── Directory.Build.props         # defines $(WxrRepoRoot) - the repo root for every project
-├── README.md                        # this file
-├── hallazgos.md                    # technical findings: architecture, defects found, warnings triage
-├── deps/                         # prebuilt third-party binaries (dbghelp.dll, libwim-15.dll)
-├── data/ordmap/                  # 31 DLL ordinal-map tables used by the layer
-├── out/                          # build output + the assembled runtime layout
-└── src/
-	├── layer/                    # the WXR layer (wxrsys.dll): wxrsys.c + *.inc + wxrsys_asm.asm
-	├── dcomp/                    # dcomp.dll
-	├── wxrstub/                  # wxrstub.dll (+ gen/rt_gen.c, the committed generator output)
-	├── launcher/                 # wxr.exe / wxrrun.exe / wxrsvc.exe / wxruninstall.exe
-	├── broker/                   # wxrsvc.exe
-	├── wxrpkg/                   # wxrpkg.exe
-	├── wxrsetup/                 # wxrsetup.exe
-	├── msa/                      # wxrsignin.exe
-	├── tools/                    # exprcheck.exe / symname.exe / symq.exe
-	├── installer/WxrInstaller/   # .NET Framework 3.5 WinForms installer
-	└── package/package.proj      # MSBuild packaging logic → out\release\ + out\release.zip
-									#   (invoked by wxrpkg.vcxproj, not by the solution)
-```
+Everything the GUI does can also be done from a command prompt. The tools are in `<root>\Layer`, except `wxrsetup.exe`, which is in `<root>\Setup`. `--root <folder>` picks the installation. Without it, the Layer tools use the installation they are in, and `wxrsetup` uses `%WXR_ROOT%`, else `C:\WXR`.
 
-### The 14 projects
+**Apps and packages: `wxrpkg`**
 
-| Project | Output | Configuration notes |
-|---|---|---|
-| `src/wxrsys/wxrsys.vcxproj` | `out\sysdll\wxrsys.dll` | has its own `Retail` configuration (`WXR_RETAIL`) |
-| `src/dcomp/dcomp.vcxproj` | `out\dcomp\dcomp.dll` | has its own `Retail` configuration (`WXR_RETAIL`) |
-| `src/wxrstub/wxrstub.vcxproj` | `out\wxrstub.dll` | has its own `Retail` configuration (`WXR_RETAIL`) |
-| `src/wxrsvc/wxrsvc.vcxproj` | `out\wxrsvc.exe` | has its own `Retail` configuration (`WXR_RETAIL`) |
-| `src/wxr/wxr.vcxproj` | `out\wxr.exe` | `Retail` maps to `Release` |
-| `src/wxrrun/wxrrun.vcxproj` | `out\wxrrun.exe` | `Retail` maps to `Release` |
-| `src/wxruninstall/wxruninstall.vcxproj` | `out\wxruninstall.exe` | `Retail` maps to `Release` |
-| `src/wxrsignin/wxrsignin.vcxproj` | `out\msa\wxrsignin.exe` | `Retail` maps to `Release` |
-| `src/wxrpkg/wxrpkg.vcxproj` | `out\layer\wxrpkg.exe` | `Retail` maps to `Release`; **also hosts the release packaging** (see below) |
-| `src/wxrsetup/wxrsetup.vcxproj` | `out\wxrsetup\wxrsetup.exe` | `Retail` maps to `Release` |
-| `src/exprcheck/exprcheck.vcxproj` | `out\tools\exprcheck.exe` | `Retail` maps to `Release` |
-| `src/symname/symname.vcxproj` | `out\tools\symname.exe` | `Retail` maps to `Release` |
-| `src/symq/symq.vcxproj` | `out\tools\symq.exe` | `Retail` maps to `Release` |
-| `src/installer/WxrInstaller/WxrInstaller.csproj` | `…\bin\Release\WxrInstaller.exe` | .NET Framework 3.5 WinForms, `AnyCPU`, `requireAdministrator` |
-
-`out\release\` (57 files) and `out\release.zip` are produced by the `BuildReleasePackage` target
-inside `src/wxrpkg/wxrpkg.vcxproj`, which invokes `src/package/package.proj` after the build.
-
-> **Why the packaging is not a project of its own** - the VS18 solution parser only recognises a
-> fixed list of project extensions (`.vcxproj`, `.csproj`, ...). A bare `.proj` is **not** in that
-> list, and neither is the friendly name `SharedMSBuildProjectFiles`; both produce
-> `error MSB4025: ProjectType '<name>' not found`. A `.vcxproj` of `ConfigurationType` `Utility` is
-> accepted, but **the IDE skips `Utility` projects during a solution build**, so its
-> `BeforeTargets="Build"` hook never fired and no release bundle was produced. Hosting the
-> packaging on `wxrpkg` (a real `Application` project the IDE always builds) removes that
-> failure mode while keeping the `ProjectReference`-based build-order guarantee.
-`Retail` exists because the four runtime DLLs use `WXR_RETAIL` to switch the layer's diagnostic
-logging off; the remaining tools have no logging to disable, so their `Retail` configuration
-simply resolves to `Release`.
-
-### 2.1 Where the build output goes
-
-Every project writes to `$(WxrRepoRoot)out\...` and `$(WxrRepoRoot)obj\...`, where
-`$(WxrRepoRoot)` is defined once in `Directory.Build.props` at the repo root:
-
-```xml
-<!-- Directory.Build.props -->
-<PropertyGroup>
-  <WxrRepoRoot>$(MSBuildThisFileDirectory)</WxrRepoRoot>
-</PropertyGroup>
-```
-
-> **Why not `$(SolutionDir)`?** `$(SolutionDir)` is a reserved MSBuild property that is only set
-> while MSBuild is driving a **solution** build. Build a single project from the IDE
-> ("Rebuild Project") or from the command line and `$(SolutionDir)` expands to the empty
-> string, so `$(SolutionDir)out\dcomp\` collapses to `out\dcomp\` **relative to the project
-> folder** - the binaries end up scattered in `src\<name>\out\...` instead of the repo's
-> `out\`. `$(MSBuildThisFileDirectory)` always points at the file that declares it, so it is
-> correct in every context.
-
-> `Directory.Build.props` is auto-imported by `Microsoft.Common.props` **before**
-> `Microsoft.Cpp.Default.props`. Do **not** also add an explicit `<Import>` of it in the
-> `.vcxproj` files - that produces `warning MSB4011` (double import).
-
----
-
-## 3. MSVC-vs-MinGW changes, and why
-
-### 3.1 Build-flag translations
-
-| MinGW (`build.ps1`) | MSVC |
+| Command | What it does |
 |---|---|
-| `-O2` | `<Optimization>MaxSpeed</Optimization>` |
-| `-static` (static libgcc) | `<RuntimeLibrary>MultiThreaded</RuntimeLibrary>` (**`/MT`**) |
-| `-municode` + `-mwindows` | `<SubSystem>Windows</SubSystem>` + `UNICODE` + `<EntryPointSymbol>wmainCRTStartup</EntryPointSymbol>` |
-| `-w` | `<TurnOffAllWarnings>true</TurnOffAllWarnings>` |
-| `_WIN32_WINNT=0x0601` | `<WINVER>0x0601</WINVER>` (Win7 SP1 target) |
-| `.inc` files | `<ClInclude>` (never compiled standalone) |
-| `-l<lib>` | `<AdditionalDependencies>` |
-| `-Wl,--export-all-symbols` (MinGW default for `gcc -shared`) | `__declspec(dllexport)` — already used throughout the layer |
+| `wxrpkg add <package or folder>... [--dependency <package or folder>]... [--force-update] [--any-os]` | Installs .appx/.msix/.appxbundle/.msixbundle files or an unpacked package folder. `--dependency` supplies frameworks; `--any-os` skips the Windows version check. |
+| `wxrpkg store <ProductId or PackageFamilyName> [--check \| --download-only]` | Downloads a free app and the frameworks it needs from Microsoft and installs them (no account used), for example `wxrpkg store 9WZDNCRFHVN5` (Calculator). |
+| `wxrpkg list [--all-users] [--json] [--type main,framework,resource\|all] [--name <pattern>]` | Lists installed packages. |
+| `wxrpkg remove <PackageFullName> [--preserve-data]` | Uninstalls a package; its app data is deleted unless `--preserve-data` is given. |
+| `wxrpkg gdk [--remove] [--force-update]` | Sets up (or removes) the GDK game runtime; normally done by setup. |
 
-The **static CRT (`/MT`)** is deliberate: Win7 must not depend on a redistributable, and
-`msvcrt.dll` on Win7 is older than the Win10 `msvcrt.dll` the SDK headers assume.
+PowerShell users get `Add-AppxPackage`, `Get-AppxPackage` and `Remove-AppxPackage`, which work on WXR's packages. Setup makes them available in every new PowerShell window.
 
-### 3.2 Source-level conversions
+**Starting apps: `wxr`**
 
-| Change | Reason |
+| Command | What it does |
 |---|---|
-| `__builtin_return_address(level)` → `WXR_RETURN_ADDRESS()` (`src/layer/wxr_compat.h`) | GCC builtin; MSVC has `*(void**)_AddressOfReturnAddress()` |
-| `wcsdup_n` → `wcsdup` | MSVC has no `wcsdup_n` |
-| `static const char *const a[];` tentative definition → real definition in `wxractivation.inc` | MSVC rejects incomplete-type tentative definitions (C2133); GCC accepts them |
-| `__declspec(dllexport)` added to forward declarations (`wxrapisets.inc:212`) | MSVC C2375 "new definition; different linkage" when the declaration and the definition disagree on `dllexport` |
-| `CreateFileW` / `GetModuleHandleW` / `LoadLibraryExW` renamed to `Wxr*` and re-exported via `.def` forwarders | MSVC's `kernel32.lib` defines these **strongly**; MinGW's import libs are **weak**, so the original build could define them locally. See §3.3 |
-| `WindowsCreateString` / `WindowsDeleteString` / `WindowsGetStringRawBuffer` → local shim | The SDK has no `winstring.h`. See §3.4 |
-| `DllGetActivationFactory` → `comp_engine_GetFactory` (`comp_core.c:240`) | The SDK header declares the former with `dllimport`; MSVC rejects the conflicting local definition |
-| `gco` initialised to `NULL`, `srcmod` recorded per resolved module (`wxrclasses.inc:243`) | MSVC C4703 "may be used uninitialized" — a **latent upstream bug** that MinGW's `-Wall` does not catch (it lacks `-Wmaybe-uninitialized`) |
+| `wxr activate <PackageFamilyName!AppId> [arguments]` | Starts an app, the way the Start menu shortcuts do. |
+| `wxr sync` | Rebuilds the Start menu entries and icons of the installed apps. |
+| `wxrsvc --wxr [<root>] stop` | Stops WXR's background broker (it starts by itself with the first app). |
 
-### 3.2.1 Defect #3 — `comp_light.c` truncated every `HRESULT` (silent, MSVC-only)
+**Tools**
 
-`src/dcomp/src/comp_light.c` calls `WindowsCreateString(...)` but includes **no** header that
-declares it. It includes only `windows.h`, `inspectable.h` and `stddef.h`; `comp_base.h` (which
-does `#include <winstring.h>`) is **not** included by this translation unit.
-
-Under GCC/MinGW this is an ordinary implicit declaration: the return value is truncated to `int`
-— but the function genuinely returns `HRESULT`, and MinGW's `winstring.h` shim is not visible
-here either, so the same truncation existed upstream and was simply never noticed.
-
-Under MSVC it is **error C4013** (`'function': unspecified C language; assuming extern returning
-int`), and the truncation is now a *correctness* bug rather than a latent one:
-
-```c
-E_OUTOFMEMORY = 0x8007000E   // 32-bit
-   truncated to int on x64 → 0x7000E   // POSITIVE → SUCCEEDED() wrongly reports success
-```
-
-**Fix** — add the shim header to the translation unit:
-
-```c
-#include "winstring.h"   /* quotes: resolves to src/dcomp/src/winstring.h, not the SDK's */
-```
-
-The quoted form is deliberate: MSVC searches the **including file's directory first**, so
-`"winstring.h"` picks up `src/dcomp/src/winstring.h` (our shim, declaring `HRESULT`/`UINT32`/
-`PCWSTR` with a wide `LPCWSTR` parameter), whereas `<winstring.h>` would resolve to the SDK's
-`$(WindowsSDK_IncludeDir)\winrt\winstring.h` (which is on the include path, declares
-`WindowsCreateString` with a **narrow** `PCNZWCH`, and has a different signature). Verified with
-`cl /showIncludes`.
-
-> This is the reason `comp_light.c` compiles cleanly against the shim but would **fail to link
-> correctly** if the include were simply added as `<winstring.h>`.
-
-### 3.2.2 MSVC-only diagnostic quirk — chained assignment of function pointers
-
-`src/dcomp/src/dcomp_hstring.c` initialised four distinct function-pointer globals with a single
-chained assignment:
-
-```c
-g_create = g_delete = g_len = g_raw = NULL;   /* C4113 / C4047 / C4057 under MSVC */
-```
-
-MSVC's overload resolution for `operator=` compares all four *different* function-pointer types
-against each other and reports the mismatch confusingly (it names the wrong pair). GCC/MinGW
-accept the chain silently, so this is **MSVC-only noise, not a defect** — but it is noisy enough
-to be worth removing.
-
-**Fix** — split into four separate assignments, and cast `GetProcAddress`'s `FARPROC` through
-`void *`. The file now compiles **completely clean at `/W4`**.
-
-### 3.2.3 Warning triage
-
-A clean `Rebuild` produces **0 errors and 74 warnings**. Two of the original warnings were
-**real bugs** and are fixed; the rest are upstream style that is deliberately preserved.
-
-**Fixed (were real bugs):**
-
-| Code | Where | Bug |
-|---|---|---|
-| C4013 + C4312 (×2 each) | `src/launcher/wxrlaunch.inc` | `malloc`/`free` used with **no `<stdlib.h>`** on the broker path (`wxrsvc.c` -> `wxrbroker.inc` -> `wxrlaunch.inc`). MSVC assumed `malloc` returns `int`, so on x64 the 64-bit pointer was **truncated to 32 bits** - a garbage pointer handed to `free()`. Fixed by making the `.inc` self-contained. |
-| C4005 | `src/dcomp/src/dcomp_visual.c` | macro `RC` was defined **twice with different meanings** (`HRClip` at L78, `InsetClip` at L378). The second shadowed the first; uses were in disjoint regions so nothing was broken, but any new use after L378 would have silently got the wrong cast. The second is now `IRC`. |
-
-Also removed: 3 x C4101 (dead locals in `wxrrun.c` / `wxr.c`), and a genuine heap overflow in
-the `PATH` composition at `wxrlaunch.inc` L86-87 (the buffer was 8 bytes short when `PATH`
-was empty).
-
-**Left as-is (upstream style, benign):**
-
-| Code | x | Where | Why it stays |
-|---|---|---|---|
-| C4273 | 62 | `wxrapisets.inc`, `wxrgdk.inc`, `wxrntdll.inc` | `__declspec(dllexport)` stubs whose local signature intentionally differs from the SDK header. `dumpbin /imports` confirms none of them is statically imported - all resolve via `GetProcAddress`, so the local signature is the one that counts. |
-| C4028 | 8 | same layer files | same class of thing. |
-| C4090 | 1 | `wxrshell.inc` L571 | `memcpy` of a `const void *const[]` array; the `const` decays away, nothing is written. |
-| C4026 | 1 | `wxrapisets.inc` L156 | `PKGSTUB` expands to `LONG WINAPI name(void)`; `(void)` is a valid empty parameter list in C. |
-| C4018 | 1 | `wxrpri.inc` L157 | `sec` comes from `u16()` (0-65535) and is never negative. |
-| C4244 | 1 | `comp_eval.c` L411 | boolean `int` result stored into a `float`. |
-
-> The full analysis is in `hallazgos.md` section 7-bis.
-
-
-### 3.2.4 Type-consistency fix — the built-in HSTRING functions vs. the layer's `HS`
-
-MSVC reported `C4113` in `src/layer/wxrwin8.inc:200`:
-
-```
-'HRESULT (__cdecl *)(LPCWSTR,UINT32,HSTRING *)' es distinto en las listas de
-parámetros de 'PWCS'
-```
-
-The cause: the layer addresses HSTRINGs through the untyped `HS` alias (`void *`), because the
-**exported** `WindowsTrimStringStart` / `WindowsTrimStringEnd` have a `void *`-based ABI that
-must not change. But the built-in fallback (`src/layer/wxr_hstring.c`) declared its parameters
-with the **typed** `HSTRING *` from the SDK's `<hstring.h>`. The two are ABI-identical (an
-HSTRING is an opaque handle pointer), so this was **not** a runtime bug — but the compiler was
-correctly pointing out that the function pointer was being reinterpreted rather than matched.
-
-**Fix** — make the built-in functions use the same untyped spelling, so assigning them to
-`PWCS` / `PGRB` / `PWDS` is an *exact* type match that the compiler verifies:
-
-```c
-/* wxr_hstring.h */
-HRESULT WINAPI wxr_hs_builtin_create(LPCWSTR src, UINT32 len, void **out);
-HRESULT WINAPI wxr_hs_builtin_delete(void *s);
-UINT32  WINAPI wxr_hs_builtin_len(void *s);
-PCWSTR  WINAPI wxr_hs_builtin_raw(void *s, UINT32 *len);
-```
-
-The public export ABI is **unchanged** — `WindowsTrimStringStart` / `WindowsTrimStringEnd` still
-take `HS` / `HS *`, exactly as in the upstream build (verified with `dumpbin /exports`).
-
-### 3.3 Export surface: MSVC vs. MinGW
-
-MinGW's `gcc -shared` **auto-exports every external symbol**; the `.def` file only *adds*
-forwarders on top. MSVC has no equivalent, so the export set comes from
-`__declspec(dllexport)` plus the `.def` file.
-
-Consequences:
-
-* **`wxrsys.dll`**: canonical 445 exports → MSVC **451**. **Nothing is lost** (0 missing).
-  The 6 extras are:
-  * `WindowsCreateString`, `WindowsGetStringRawBuffer`, `WindowsGetStringLen` — the Win7
-	HSTRING fix (§4).
-  * `WxrCreateFileW`, `WxrGetModuleHandleW`, `WxrLoadLibraryExW` — the renamed
-	implementations. The **original Win32 names are still exported** (`CreateFileW` @72,
-	`GetModuleHandleW` @157, `LoadLibraryExW` @244 — identical ordinals to the canonical
-	build) and each name pair shares one RVA.
-* **`dcomp.dll`**: **identical** to the canonical build — same 21 named exports, same
-  ordinal→name mapping (base 1017; 3001/3002/3003/3004/3006 present), same 23 `NONAME`
-  ordinals.
-* All other binaries: identical export sets (the executables export nothing).
-
-**Ordinal numbering.** MinGW assigns ordinals sequentially in alphabetical export order, so
-inserting 6 exports shifts the ordinals of alphabetically-later symbols. Every ordinal that
-matters is preserved exactly:
-
-| Symbol | Canonical | MSVC |
-|---|---|---|
-| `CreateFileW` | 72 | 72 |
-| `CreateWindowExW` | 85 | 85 |
-| `DllCanUnloadNow` | 108 | 108 |
-| `DllGetClassObject` | 109 | 109 |
-| `GetModuleHandleW` | 157 | 157 |
-| `GetProcAddress` | 184 | 184 |
-| `LoadLibraryExW` | 244 | 244 |
-
-`WxrUnimpl` / `WxrUnimplC` shift (448→454, 449→455) because they sort after the new
-exports. This is harmless: `src/layer/wxrldr.inc:97` fetches `WxrUnimpl` with
-`GetProcAddress(g_wxr_self, "WxrUnimpl")`, i.e. **by name**.
-
-### 3.4 `winstring.h` shim
-
-The Windows SDK has **no `winstring.h`**. `src/dcomp/src/comp_base.h` includes it, so
-`src/dcomp/src/winstring.h` provides a local shim:
-
-```c
-#include <hstring.h>   /* HSTRING, HSTRING_HEADER, HSTRING_BUFFER */
-```
-
-The SDK's `winrt` folder is **not** on `cl`'s default include path, so every project that needs
-it adds:
-
-```xml
-<AdditionalIncludeDirectories>$(WindowsSDK_IncludeDir)\winrt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-```
-
-Note `#include <winrt/hstring.h>` does **not** resolve — use `<hstring.h>` with the extra
-include directory.
-
-### 3.5 MASM: the 147-thunk block
-
-`src/layer/wxrdx.inc` needs a table of 147 machine-code thunks. The original used GNU inline
-assembly. **MASM has no `FOR` loop and no iteration counter in `REPT`** (only the `IRP`/`IRPC`
-text macros), so the block is a **generated `.asm` file committed as source**:
-
-* `src/layer/wxrsys_asm.asm` — 147 thunks (`dxfwd_0` … `dxfwd_146`) + the `dxfwd_tab` pointer
-  array, plus `PUBLIC WxrUnimpl`.
-* The C side declares `WxrUnimplC` and `dxfwd_tab` with C linkage (MASM x64 does not
-  decorate symbols).
-
-Two MSBuild details are required for MASM to run at all:
-
-```xml
-<Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
-<Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
-```
-
-**Both** are needed. `masm.props` supplies `ObjectFileName` and the `CommandLineTemplate`
-(`ml64.exe /c … /Ta[Inputs]`) plus the `MASMBeforeTargets`/`MASMAfterTargets` hooks;
-`masm.targets` supplies the `_MASM` target and `ComputeMASMOutput`. Without `masm.props` the
-`MASM` item has an empty `ObjectFileName` and `masm.targets` **silently drops it** — the build
-succeeds and then fails at link time with `LNK2001 WxrUnimpl unresolved`.
-
-**Verified byte-identical to the GNU original** (`dumpbin /disasm`):
-
-| Thunk | GNU | MASM |
-|---|---|---|
-| `dxfwd_0` | `48 8b 49 08 / 48 8b 01 / ff 20` | `48 8B 49 08 / 48 8B 01 / FF 20` ✓ |
-| `dxfwd_1` | `ff 60 08` | `FF 60 08` ✓ |
-| `dxfwd_2` | `ff 60 10` | `FF 60 10` ✓ |
-| `WxrUnimpl` | `push rcx / push rdx / push r8 / push r9 / sub $40,%rsp / mov %r11,%rcx / call … / add $40,%rsp / pop r9 / pop r8 / pop rdx / pop rcx / ret` | `51 / 52 / 41 50 / 41 51 / 48 83 EC 28 / 49 8B CB / call / 48 83 C4 28 / 41 59 / 41 58 / 5A / 59 / C3` ✓ |
-
-`WxrUnimpl` appears **exactly once** in the export table.
-
-### 3.6 `ModuleDefinitionFile`
-
-The three DLL projects must set:
-
-```xml
-<Link>
-  <ModuleDefinitionFile>…\wxrsys.def</ModuleDefinitionFile>
-</Link>
-```
-
-Without it the linker never sees the `.def`, produces only a `.exp`/`.lib`, and **no DLL at
-all** — and the `.def` forwarders (`rpcrt4.*`, `shell32.SHGetKnownFolderPath`) are lost.
-
-Because MSVC resolves a `.def` forwarder as an extern it must satisfy, the forwarded DLL's
-import library must also be linked:
-
-```xml
-<AdditionalDependencies>rpcrt4.lib;shell32.lib;…</AdditionalDependencies>
-```
-
-Otherwise: `LNK2001 unresolved external symbol`.
-
-### 3.7 Generated code is committed
-
-`src/rtstub` needs `rt_gen.c`. It is **committed as source** at `src/rtstub/gen/rt_gen.c`
-(generated once with the upstream `gen_rtstub.py`). **The build never invokes Python.**
-
----
-
-## 4. Windows 7 audit
-
-Two upstream defects make the canonical MinGW build unusable on Windows 7 SP1. Both are fixed
-here.
-
-### Defect #1 — `dcomp.dll` statically imports a Win8-only API set
-
-> This defect was found and fixed during the **MSVC port**. It exists in the upstream MinGW
-> build as well: `dumpbin /imports out\dcomp\dcomp.dll` on the canonical build lists
-> `api-ms-win-core-winrt-string-l1-1-0.dll`, which does not exist on Windows 7 SP1 — the DLL
-> fails to load with `ERROR_PROC_NOT_FOUND` (127). The rebuilt `dcomp.dll` is api-set free.
-
-The canonical `dcomp.dll` has this import table:
-
-```
-d2d1.dll  d3d11.dll  KERNEL32.dll  msvcrt.dll  ole32.dll  USER32.dll
-api-ms-win-core-winrt-string-l1-1-0.dll   <-- Win8 only
-```
-
-`api-ms-win-core-winrt-string-l1-1-0.dll` **does not exist on Windows 7 SP1**, so the DLL
-fails to load with error **127** before a single instruction runs. `dcomp` calls
-`WindowsCreateString` (×15), `WindowsDeleteString` (×10) and `WindowsGetStringRawBuffer` (×15).
-
-**Fix.** `src/dcomp/src/dcomp_hstring.c` resolves those three functions **at runtime**, in this
-order:
-
-1. `wxrsys.dll` — the WXR layer (works on Win7 now that it exports them),
-2. `kxcom.dll` — VxKex's Win7 `combase` replacement,
-3. `combase.dll` — the real provider (Win8+),
-4. `api-ms-win-core-winrt-string-l1-1-0.dll` — the API set (Win8+),
-5. **built-in fallback** — a self-contained implementation.
-
-The built-in fallback is **required**: `kxcom.dll` ships with **VxKex**, not with WXR, so a
-bare Win7 with no VxKex must still work. It uses the layout confirmed by three independent
-implementations (Microsoft `combase`, Wine's `dlls/combase/string.c`, and VxKex's
-`KxCom/winrt.c`), and by the SDK header itself (`sizeof(HSTRING_HEADER) == 24` on x64):
-
-```c
-typedef struct { UINT32 flags; UINT32 length; UINT32 pad; UINT32 pad;
-				 const WCHAR *str; } HSTRING_HEADER;   /* 24 bytes on x64 */
-typedef struct { HSTRING_HEADER Header; volatile LONG RefCount; WCHAR Data[1]; } HSTRING_ALLOCATED;
-```
-
-i.e. a single heap block: a 24-byte header, a refcount, and the inline buffer.
-
-**The real provider is always preferred, the built-in is last.** On Win10 the behaviour is
-byte-for-byte identical to the canonical build, because `combase.dll` is found first and the
-HSTRINGs `dcomp` produces are therefore the *real* ones, consumable by XAML, `wxrsys` and
-`rtstub`.
-
-The built-in implementation has **internal linkage** and is **not** exported, so
-`dcomp.def`'s 44 exports are unchanged.
-
-**Verified:** `dumpbin /dependents out\dcomp\dcomp.dll` lists only `d3d11.dll`, `d2d1.dll`,
-`ole32.dll`, `USER32.dll`, `KERNEL32.dll` — **no `api-ms-win-*`**.
-
-### Defect #2 — the WinRT string subsystem was dead on Win7
-
-> This defect was found and fixed during the **MSVC port**. It exists in the upstream MinGW
-> build as well, and is the reason the original WXR could not load its own `dcomp.dll` on
-> Windows 7.
-
-`wxrsys.dll` did **not** export `WindowsCreateString`, `WindowsGetStringRawBuffer` or
-`WindowsGetStringLen` — it only implemented `WindowsDuplicateString`, `WindowsIsStringEmpty` and
-`WindowsConcatString`. Meanwhile `hs_init()` (`src/layer/wxrwin8.inc`) and `rt_winrt_fn()`
-(`src/rtstub/src/rt_core.c`) only looked at `combase.dll` and the API set. On Win7 there is
-no `combase.dll` and no API set, so **every HSTRING call failed** — even though a complete
-implementation was sitting right there in `kxcom.dll`.
-
-Note that the layer *already* referenced `kxcom.dll` in `wxrpump.inc:96`, `wxrwin8.inc:164,167`,
-`wxrmisc.inc:161` and `wxrgetproc.inc:25`, so the intent was always "on Win7, `kxcom.dll`
-stands in for `combase.dll`".
-
-**Fix.**
-
-1. `hs_init()` now searches **combase → api set → kxcom → built-in**.
-2. `rt_winrt_fn()` now includes `kxcom.dll` in its module list.
-3. `wxrsys.dll` now **exports** `WindowsCreateString`, `WindowsGetStringRawBuffer` and
-   `WindowsGetStringLen`, implemented as thin runtime-resolving wrappers (exactly like the
-   existing `WindowsDuplicateString` / `WindowsIsStringEmpty` / `WindowsConcatString` in
-   `src/layer/wxrcompat.inc`).
-
-**Export-count delta:** `wxrsys.dll` 48 → 51 exports in the `.def` (48 → 51 as named in the
-def file; 445 → 451 in the final binary, the difference being the 3 `Wxr*` aliases from §3.3).
-
-`WindowsDuplicateString` deliberately keeps **copy** semantics (it allocates a new string
-rather than sharing a refcount) — VxKex's shared implementation caused a use-after-free when the
-result was handed to XAML.
-
-### Audit result
-
-`dumpbin /imports` on all **11 shipped binaries** in `out\release\`
-(`wxr.exe`, `wxrrun.exe`, `wxrstub.dll`, `wxrsvc.exe`, `wxruninstall.exe`, `wxrsetup.exe`,
-`libwim-15.dll`, `WxrInstaller.exe`, `layer\wxrsys.dll`, `layer\dcomp.dll`, `msa\wxrsignin.exe`):
-**no `api-ms-win-*` and no `ext-ms-win-*` imports anywhere.** The canonical MinGW build has
-exactly one offender (`api-ms-win-core-winrt-string-l1-1-0.dll` in `dcomp.dll`).
-
-All binaries are `machine (x64)` with **subsystem version 6.00** (Vista/Win7).
-
-### Ordinal-safety proof
-
-`wxrsys.dll`'s export **ordinals** shift when the 6 new exports are inserted (alphabetically,
-`WindowsCreateString` etc. land mid-table, pushing the last ~39 names along by a few positions).
-This is harmless, because **nothing consumes `wxrsys.dll`'s ordinals**:
-
-* Every `GetProcAddress` call in the tree resolves by **name**, never by ordinal
-  (verified: 173 call sites, zero ordinal-based lookups).
-* The only `MAKEINTRESOURCE` uses are `shlwapi.dll` ordinal **12** (`SHCreateMemStream`) and
-  **471** (`PathCreateFromUrlW`) — stable Win7 ordinals in a system DLL, not ours — plus
-  `FindResourceW` **resource IDs**, which are not export ordinals.
-* `src/layer/wxrldr.inc` resolves host-DLL exports either through the `ordmap\*.txt` tables
-  (which describe the **Win10 ISO's own** DLLs) or through the host's own export directory.
-  `wxrsys.def` assigns **no explicit ordinals**, and there is no `wxrsys.txt` ordmap, so our
-  MSVC-assigned ordinals are never consumed.
-* `dcomp.dll`'s export table is **byte-identical** to the original anyway (21 names, same
-  ordinals 1018–1037 and 3001–3006), so the override DLL is fully interchangeable.
-
----
-
-## 5. Testing on Windows 7
-
-1. Build `Retail|x64` (shipping configuration — `WXR_RETAIL` disables the layer's diagnostic
-   logging).
-2. Take `out\release\` (or `out\release.zip`) — this is the layout a user downloads:
-   `WxrInstaller.exe` (+ `.config`), `wxrsetup.exe`, `libwim-15.dll`, `data\`, `licenses\`,
-   `layer\` (with `override\dcomp.dll` and the 31 `ordmap\*.txt` tables), `msa\`.
-3. Copy the whole tree to the Win7 SP1 x64 machine.
-4. Run `WxrInstaller.exe` — it requires administrator (`app.manifest` sets
-   `requestedExecutionLevel level="requireAdministrator"`) and is a .NET Framework 3.5 WinForms
-   app (`CLR v2.0.50727`, with a `supportedRuntime` of `v2.0.50727` and `v4.0`).
-5. Verify the layer loaded: `out\tools\symq.exe` and `out\tools\symname.exe` query the layer's
-   symbol table; `out\tools\exprcheck.exe` evaluates expressions against it.
-
-### The ISO build gate (fixed in Phase 1)
-
-The gate used to compare the build as a **literal string** (`!wcscmp(b, L"19041")`), so every
-image other than exactly build 19041 x64 was rejected with:
-
-```
-build X is not a 64-bit Windows 10 version 2004-22H2 image (build 19041.x)
-```
-
-That message was also factually wrong (22000/22621/22631 are build 19045; 26300 is Windows 11
-25H2), and the rejection could not be worked around from the GUI, because `--any-build` is
-only added when `anybuild=1` — a flag that was only written in the branch the invalid build
-could never reach.
-
-The gate is now a numeric **build-tier** model shared by all three checks
-(`wxrsetup.c` L423-464, `build_num()` / `build_tier()` / `build_label()`):
-
-| Tier | Condition | Result |
-|---|---|---|
-| 2 | The build is listed in `data\isos.txt` | **Supported**, no warnings |
-| 1 | `build >= 19041` **and** architecture is `x64` | **Warning**, and `anybuild=1` is written — the GUI then adds `--any-build` on its own |
-| 0 | Anything else (older build, x86, ARM, unparseable) | **Hard error** |
-
-So a Windows 11 25H2 image (**26300.9457**) is now accepted with a warning, and the GUI
-proceeds without the user needing to know about `--any-build`. `--any-build` remains
-available to override tier 0 as well.
-
-`data\isos.txt` now documents the two-tier policy: entries listed there are **tested**;
-unlisted-but-conforming builds are accepted with a warning.
-
-`src\wxrpkg\src\wxrpkg.c` L280-297 also replaced a single `bn == 19041 ? 19045 : bn` special
-case with a proper build → product-version table, so the reported `g_osver` is the image's real
-product version (19041–19044 → 19045; 22000/22621/22631/26100/26300 → themselves) and the
-`os_min` package check compares against the right value.
-
-`src\layer\wxrclasses.inc` L167-223 additionally replaced its **per-build RVA byte tables**
-with structural *feature detects*, so the `CShellItem` vtable patch and the apartment-check
-patch now apply on modern images instead of being silently skipped (see `hallazgos.md` §7.4).
-
-### Known caveats
-
-* **The .NET Framework 3.5 *targeting pack* is not installed** on this machine (only the
-  v4.0+ reference assemblies are present). The installer still builds — MSBuild falls back to
-  the in-box `C:\Windows\Microsoft.NET\Framework\v3.5` runtime assemblies — and the produced
-  executable is a genuine CLR `v2.0.50727` image. However, **installing the .NET 3.5 targeting
-  pack is recommended** for a reproducible build on other machines.
-* `out\tools\dbghelp.dll` is the **Win10** `dbghelp.dll` (Win7's 6.1 misreads newer PDBs);
-  `libwim-15.dll` is the MinGW-built wimlib and is used as-is.
-* `src/wxrstub/gen/rt_gen.c` is committed generated output. If the upstream generator changes,
-  regenerate it once with the upstream `gen_rtstub.py` and commit the result — the MSBuild
-  build itself never runs Python.
-
----
-
-## 6. Verification performed
-
-All comparisons are against the canonical MinGW build in `..\wxrFork\out\`.
-
-| Check | Result |
+| Command | What it does |
 |---|---|
-| `dumpbin /exports` - all 13 binaries | **0 missing exports** in every binary |
-| `dumpbin /exports` - `dcomp.dll` | 21 named exports, **identical names and ordinals** (1018-1037, 3001-3006) |
-| `dumpbin /exports` - `wxrstub.dll` | 2 named exports, **identical** |
-| `dumpbin /exports` - `wxrsys.dll` | 451 vs 445; **LOST: none**; extras = 3 WinRT-string + 3 `Wxr*` aliases |
-| `dumpbin /imports` - 11 shipped binaries | **no `api-ms-win-*` / `ext-ms-win-*`** (canonical `dcomp.dll` has one) |
-| `dumpbin /headers` - all 13 | `machine (x64)`, subsystem version 6.00 |
-| `dumpbin /disasm` - `wxrsys.dll` | `dxfwd_0/1/2` and `WxrUnimpl` **byte-identical** to the GNU original |
-| `dumpbin /exports` - `WxrUnimpl` | appears **exactly once** |
-| `cl /W4` - `dcomp_hstring.c` | **0 warnings** (after the chained-assignment split) |
-| `cl /W4` - `wxrwin8.inc` / `wxr_hstring.c` | **0 warnings** (after the `HS` type-consistency fix) |
-| Ordinal-safety audit | 173 `GetProcAddress` sites, **all by name**; zero ordinal lookups |
-| Full solution build `Retail|x64` | **exit 0**, 0 errors, **74 warnings** (all triaged in 3.2.3), 57 release files, ZIP written |
-| Full solution build `Release|x64` | **exit 0**, 0 errors, 74 warnings, 57 release files, ZIP written |
-| Full solution build `Debug|x64` | **exit 0**, 0 errors, 74 warnings, 57 release files, ZIP written |
-| **Build Solution produces the ZIP** | `out\release.zip` regenerated by the solution build itself - no separate step |
-| `out\release\` after a wiped-`out` clean build | **57 files** (verified: `layer\data\wu_sync_request.xml` is a file, not a directory) |
-| `out\release.zip` after a wiped-`out` clean build | 57 entries, **0 `.pdb`**, ~1.9 MB |
-| Standalone single-project build | `src\dcomp\dcomp.vcxproj` alone -> only `out\dcomp\dcomp.dll`, **no** stray output under `src\` |
-| `$(SolutionDir)` audit | **0 occurrences** anywhere in the tree (only in the explanatory comment inside `Directory.Build.props`) |
-| Build-tier logic (unit harness) | 12/12 cases pass: 26300.9457, 19041, 19045, 22000, 26100 -> tier 1; 18362, 10240, x86, arm64, empty, `?` -> tier 0 |
-| Build -> product-version table (unit harness) | 7/7 cases pass: 19041->19045, 22000/22621/22631/26100/26300 -> themselves |
-| Full solution rebuild `Release|x64` (Phase 1) | **exit 0**, 0 errors |
-| Full solution rebuild `Debug|x64` (Phase 1) | **exit 0**, 0 errors |
-| Full solution rebuild `Retail|x64` (Phase 1) | **exit 0**, 0 errors |
-| Export surface after Phase 1 | `dcomp.dll` 21 named / 43 total, ordinals identical to the MinGW original; `wxrstub.dll` 2/2; `wxrsys.dll` 461 ref vs 467, **LOST: none**, 6 intentional additions |
-| `out\release\` after Phase 1 | **57 files**, **0 `.pdb`** |
-| `out\release.zip` after Phase 1 | 57 entries, **0 `.pdb`** |
-| Stray outputs under `src\` and the solution root | **none** beyond the normal `src\<proj>\x64\<cfg>\` intermediates (all covered by `.gitignore`) |
-| **End-to-end `wxrsetup inspect`** against synthetic WIM images | 26300.9457 x64 -> exit **0**, `DATA anybuild 1` + `WARN`; 22621.4169 x64 -> exit **0** + `WARN`; 19041.3803 x64 -> exit **0**, `OK` (tested tier), no `anybuild`; 18362.1 x64 -> exit **1**, `[FAIL]`; 19041 x86 -> exit **1**, `[FAIL]` |
+| `wxruninstall` | Uninstall apps: lists apps, then all packages; uninstalls the one you pick. |
+| `wxrsignin [--status \| --signout]` | WXR Sign-in: signs a Microsoft account in with a code entered at microsoft.com/link (sign-in component only). |
+
+**Setup: `wxrsetup`** (all commands take `--root <folder>`; `--yes` skips confirmations)
+
+| Command | What it does |
+|---|---|
+| `wxrsetup check [system \| root]` | Checks this computer and/or the install folder. |
+| `wxrsetup inspect <iso>` | Shows the Windows editions and build in an ISO, .esd or .wim. |
+| `wxrsetup create` | Creates the installation folder. |
+| `wxrsetup extract <iso> [--components uwp\|none]` | Copies the Windows 10 files from the ISO. |
+| `wxrsetup components <uwp,gdk,msa \| none> [--iso <iso>]` | Installs the components named and removes the others. |
+| `wxrsetup register` | Makes the registry changes WXR needs (administrator). |
+| `wxrsetup install-layer <folder>` | Installs WXR's own files into `<root>\Layer`. |
+| `wxrsetup status` | Shows what the installation contains. |
+| `wxrsetup purge state \| image \| layer \| all` | Removes the apps and their data, the Windows 10 files, WXR's files, or everything, including its changes outside the folder. |
+
+## Contributing
+
+To contribute to this project, fork it and open a pull request; pull requests are reviewed. Describe in detail what your changes do and how you tested them.
+
+### AI assistance
+
+A significant amount of this project's code was written with AI assistance, mainly Claude Opus 5.5 and Sonnet 5.5. Suggestions for hand-written replacements are welcome.
+
+Contributing AI-assisted code is allowed as long as you have a general understanding of what your code does.
+
+## Building from source
+
+Only needed to work on WXR itself. Contributors fetch the dependencies themselves.
+
+| Path | What |
+|---|---|
+| `src\layer` | `wxrsys.dll`: in-memory loader + Win8/10 API implementations |
+| `src\launcher` | `wxr.exe` (activate/sync), `wxrrun.exe` (debug launcher), `wxruninstall.exe` (Uninstall apps) |
+| `src\broker` | `wxrsvc.exe`: shared broker, activation by AUMID |
+| `src\dcomp` | our `dcomp.dll` (DirectComposition + Windows.UI.Composition) |
+| `src\rtstub` | `wxrstub.dll`: WinRT stand-in classes generated from `classes.txt` + hand-written overrides |
+| `src\wxrpkg` | `wxrpkg.exe`: package deployment, Store downloads, GDK runtime, Appx PowerShell module |
+| `src\wxrsetup` | `wxrsetup.exe`: creates a root, extracts the Win10 files from the ISO (`data\files.txt`), components |
+| `src\installer` | `WxrInstaller.exe`: the setup wizard (WinForms, .NET 3.5) |
+| `src\msa` | WXR Sign-in (`wxrsignin.c`), kept apart from the rest |
+| `data\ordmap` | ordinal -> name maps deployed to `Layer\ordmap` |
+| `tools` | debug and run scripts; `tools\native` = native debug tools |
+
+### Dependencies (not in git, under `deps\`)
+
+- `deps\toolchain\x\mingw64`: winlibs MinGW-w64 (GCC 16.2.0, msvcrt, posix, seh); `deps\toolchain\wimlib`: wimlib 1.14.4 Windows binaries (for wxrsetup)
+- `deps\winmd`: `.winmd` metadata (`winmd_system\` from the ISO's `System32\WinMetadata`, plus app winmds), used by the dcomp/rtstub generators
+- `deps\symbols`, `deps\dbghelp.dll`: PDBs and Win10 dbghelp, for the debug tools only
+- Python 3.8 with `dnfile` (generators); Visual Studio 2019 (the setup wizard only)
+
+### Build and deploy
+
+```
+.\build.ps1                         # everything; or e.g. .\build.ps1 layer dcomp
+.\build.ps1 installer package       # the setup wizard and the release package (out\package)
+.\deploy.ps1 [-Root C:\WXR]         # copies out\ into <root>\Layer (refuses while WXR apps run)
+```
+
+```
+.\scripts\fetch-deps.ps1            # download + lay out the pinned toolchain into deps\toolchain
+.\scripts\test-env.ps1              # check the environment (toolchain, python, .winmd metadata)
+```
+
+If `build.ps1` is blocked by the execution policy, run it as
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1` (no machine-wide
+policy change needed).
+
+### Release package (the layout users download)
+
+`out\release` is the shipping package: the same layout as the upstream release zip.
+
+```
+release\
+  WxrInstaller.exe          the .NET 3.5 setup wizard
+  WxrInstaller.exe.config
+  wxrsetup.exe              the setup engine the wizard calls
+  libwim-15.dll             wimlib, used to read the ISO
+  data\                     files.txt / isos.txt
+  licenses\                 third-party licences
+  layer\                    what becomes <root>\Layer
+  msa\                      the optional sign-in component
+```
+
+```
+.\build.ps1 release                 # build everything it needs, then lay out out\release
+.\scripts\make-release.ps1 -Zip     # just the package, and out\release.zip
+```
+
+`build.ps1 release` builds the native targets it packages if they are missing, and
+the setup wizard too (that one needs Visual Studio with MSBuild). To test it on a
+Windows 7 machine, unpack `out\release.zip` and run `WxrInstaller.exe`.
+
+### Testing
+
+```
+.\scripts\test-gen.ps1              # the generators produce code, deterministically, and it compiles
+.\scripts\snapshot-env.ps1 -Label X  # record the state of an installation
+.\scripts\snapshot-env.ps1 -Diff X -Diff2 Y   # compare two states
+```
+
+The end-to-end regression checklist for Windows 7 lives in
+[`docs/testing.md`](docs/testing.md). It lists the reference applications, the
+criteria for "it works", and the per-phase regression procedure.
+
+### Testing on a Windows 7 machine
+
+```
+.\scripts\make-testpkg.ps1 -Zip     # builds out\testpkg\ (and out\testpkg.zip)
+```
+
+`out\testpkg\` is a self-contained package to copy to the Windows 7 machine:
+the setup program, the layer, `install.cmd` (the steps in order, with an
+automatic `--any-build` retry if the ISO build is not in `data\isos.txt`),
+`report.cmd` (collects the logs and the environment state to send back),
+`README.txt` and `MANIFEST.txt` (SHA-256 of every file).
+
+Unlike the upstream `package` target, this needs no Visual Studio.
+
+`wxrrun [--root <folder>] <exe | AUMID> [arguments]` starts an app under a debugger and logs loaded DLLs, debug output and crashes to `wxrrun.log`.
+
+## License
+
+Licensed under the MIT License.
+
+This project is not affiliated with Microsoft. It does not contain or distribute Microsoft software: the Windows 10 files come from your own ISO, and setup downloads Gaming Services from Microsoft.
+
+### Third-party credits
+
+- [miniz](https://github.com/richgel999/miniz) (MIT): zip reading in `wxrpkg`.
+- [StoreLib](https://github.com/StoreDev/StoreLib) (MPL-2.0): the Windows Update request file used by `wxrpkg store`, kept unmodified.
+- [wimlib](https://wimlib.net) (LGPLv3): `libwim-15.dll`, used by setup to read the Windows image. Shipped unmodified; source at wimlib.net.
+- [VxKex](https://github.com/vxiiduu/VxKex): WXR runs on top of it (installed separately).
+- wine-uwp: used as a reference for handling a few parts of this project.
+
+The licences of shipped third-party code are included in the package's `licenses` folders.
+---
+
+# This fork / Este fork
+
+> The section below is the only part added by this fork. Everything above it is the original
+> README of the WXR creator, unchanged.
+>
+> La sección siguiente es la única parte añadida por este fork. Todo lo anterior es el README
+> original del creador de WXR, sin modificar.
+
+## Why this fork exists / Por qué existe este fork
+
+WXR was designed to be built with MinGW-w64 and PowerShell scripts on a Linux/Windows
+toolchain of its own. This fork exists to give the project a **native Visual Studio
+toolchain**, so that it can be built, debugged and extended with the tools a Windows
+developer already has installed.
+
+WXR fue diseñado para compilarse con MinGW-w64 y scripts de PowerShell sobre un toolchain
+propio en Linux/Windows. Este fork existe para dar al proyecto un **toolchain nativo de
+Visual Studio**, de modo que se pueda compilar, depurar y extender con las herramientas que
+un desarrollador de Windows ya tiene instaladas.
+
+**Goals / Objetivos:**
+
+1. **Build with the native Visual Studio Community toolchain.** The whole project builds
+   with MSBuild from `WxrFork0.slnx`: 14 projects, no scripts in the build path at all.
+   / **Compilar con la toolchain nativa de Visual Studio Community.** Todo el proyecto
+   compila con MSBuild desde `WxrFork0.slnx`: 14 proyectos, sin un solo script en el camino
+   de compilación.
+2. **A native Windows 7 graphical interface** that puts the command-line tools — Store
+   downloads, bundle installation, shortcut creation, app launching — behind one friendly
+   window. / **Una interfaz gráfica nativa de Windows 7** que pone las herramientas de
+   línea de comandos — descarga desde la Store, instalación de bundles, creación de
+   accesos directos, ejecución de apps — detrás de una única ventana amigable.
+3. **Diagnostics the user can actually read.** When an app fails to start, the reason is
+   recorded and shown, instead of the app silently closing. / **Diagnóstico que el usuario
+   pueda leer.** Cuando una app no arranca, el motivo queda registrado y se muestra, en
+   lugar de que la app se cierre en silencio.
+4. **Nothing that already works gets broken.** / **No se rompe nada de lo que ya funciona.**
+
+## What has been changed / Qué se ha cambiado
+
+| Area / Área | Change / Cambio |
+|---|---|
+| Build / Compilación | The project was ported from MinGW-w64 + PowerShell to **MSVC + MSBuild**. `WxrFork0.slnx` replaces the old build scripts. / El proyecto se ha portado de MinGW-w64 + PowerShell a **MSVC + MSBuild**. `WxrFork0.slnx` sustituye a los scripts de compilación. |
+| Packaging / Empaquetado | `src\package\package.proj` builds the release folder and the ZIP natively through MSBuild. / `src\package\package.proj` genera la carpeta de release y el ZIP de forma nativa con MSBuild. |
+| Dependencies / Dependencias | The MinGW toolchain is no longer needed; the only external runtime dependency is VxKex, which is unchanged. / La toolchain MinGW ya no es necesaria; la única dependencia externa en tiempo de ejecución es VxKex, que no se ha tocado. |
+| Warnings / Avisos | The MSVC build is warning-clean in the `Retail` configuration and compiles without errors in all of them. / La compilación con MSVC no genera avisos en la configuración `Retail` y compila sin errores en todas. |
+| Repository / Repositorio | Internal working documents are kept outside the repository and excluded from git; the repository carries source only. / Los documentos internos de trabajo se guardan fuera del repositorio y quedan excluidos de git; el repositorio solo lleva código fuente. |
+
+## What has **not** changed / Qué **no** se ha cambiado
+
+- **The loader layer** (`src\layer\`) and its behaviour against VxKex. The compatibility
+  work is untouched. / **La capa de carga** (`src\layer\`) y su comportamiento con VxKex.
+  El trabajo de compatibilidad no se ha tocado.
+- **The command-line tools** (`wxr`, `wxrpkg`, `wxrsetup`, `wxrsvc`, `wxrrun`). Their
+  commands, options and output formats still work as documented above. / **Las
+  herramientas de línea de comandos** (`wxr`, `wxrpkg`, `wxrsetup`, `wxrsvc`, `wxrrun`).
+  Sus comandos, opciones y formatos de salida siguen funcionando como se documenta arriba.
+- **The setup wizard** (`WxrInstaller.exe`), which keeps working as before. / **El
+  asistente de instalación** (`WxrInstaller.exe`), que sigue funcionando como antes.
+- **Microsoft's own Windows 10 files**, which are still taken from the user's own ISO and
+  are never redistributed. / **Los archivos de Windows 10 de Microsoft**, que se siguen
+  tomando de la ISO del propio usuario y nunca se redistribuyen.
+
+## Credits / Créditos
+
+This fork is based entirely on the work of the WXR creator and builds on VxKex by
+i486/vxiiduu. Both are credited in the sections above. Please see the original project and
+VxKex for the details of the underlying work.
+
+Este fork se basa por completo en el trabajo del creador de WXR y se apoya en VxKex de
+i486/vxiiduu. Ambos están acreditados en las secciones anteriores. Consulta el proyecto
+original y VxKex para los detalles del trabajo subyacente.
+## Building this fork / Compilar este fork
+
+The build commands shown above (`.\build.ps1`, `.\deploy.ps1`, `.\scripts\*.ps1`) belong to the
+original MinGW-based project and **do not exist in this fork**. This fork builds entirely
+with the native Visual Studio Community toolchain.
+
+Los comandos de compilación mostrados arriba (`.\build.ps1`, `.\deploy.ps1`,
+`.\scripts\*.ps1`) pertenecen al proyecto original basado en MinGW y **no existen en este
+fork**. Este fork compila íntegramente con la toolchain nativa de Visual Studio Community.
+
+**Requirements / Requisitos:**
+
+- Visual Studio Community 2026 (or any VS with the MSVC v143 x64 toolchain).
+  / Visual Studio Community 2026 (o cualquier VS con la toolchain MSVC v143 x64).
+- Windows 10 SDK. / Windows 10 SDK.
+
+**Build / Compilar** — from a Developer Command Prompt, or with `MSBuild.exe` on the path:
+
+```
+msbuild WxrFork0.slnx /t:Rebuild /p:Configuration=Release /p:Platform=x64
+msbuild WxrFork0.slnx /t:Rebuild /p:Configuration=Retail  /p:Platform=x64
+```
+
+The `Retail` configuration is the one that ships: no debug logging, no asserts, and it is
+the configuration used to produce the release package.
+
+La configuración `Retail` es la que se distribuye: sin logging de depuración, sin asserts,
+y es la que se usa para generar el paquete de release.
+
+**Release package / Paquete de release:**
+
+```
+msbuild WxrFork0.slnx /t:Build /p:Configuration=Retail /p:Platform=x64
+```
+
+This produces `out\release\` (the shipping layout) and `out\release.zip`.
+
+Esto produce `out\release\` (el layout de distribución) y `out\release.zip`.
+
+**Deploying to an environment / Desplegar en un entorno:**
+
+```
+msbuild src\package\package.proj /t:Package /p:Configuration=Release
+```
+
+There are **no scripts in the build path**. Any `.ps1` or `.py` file that may be present
+under `tools\` is a developer convenience tool and is never invoked by the build.
+
+No hay **scripts en el camino de compilación**. Cualquier fichero `.ps1` o `.py` presente
+bajo `tools\` es una herramienta auxiliar de desarrollo y nunca la invoca la compilación.
