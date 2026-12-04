@@ -24,6 +24,8 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <wchar.h>
+#include <fcntl.h>
+#include <io.h>
 #include "xml.h"
 #include "miniz.h"
 
@@ -33,10 +35,42 @@
 /* ================= basics ================= */
 static WCHAR g_root[MAX_PATH], g_user[128];
 static FILE *g_log; static int g_quiet;
+
+/* ---- --lines: machine-readable output, the SAME format as "wxrsetup --lines" ----
+   One line per event, UTF-8, tab separated:
+     <KIND>\t<text>              KIND = INFO | WARN | ERROR | OK | FAIL | NOTE
+     PROGRESS\t<pct>\t<what>      a percentage and what it is about
+     DATA\t<key>\t<value>        a fact for the caller
+   The GUI installer (WxrInstaller) reads this format; it is the same parser that
+   SetupTool.cs uses for wxrsetup, so both tools speak the same language.
+
+   WITHOUT --lines NOTHING changes: the console output and the log file keep the
+   exact shape they had before, so the creator's scripts and the documentation
+   keep working. */
+static int g_lines;
+static void lines_out(const WCHAR *kind, const WCHAR *text) {
+    wprintf(L"%ls\t%ls\n", kind, text); fflush(stdout);
+}
+static void lines_data(const WCHAR *key, const WCHAR *val) {
+    wprintf(L"DATA\t%ls\t%ls\n", key, val); fflush(stdout);
+}
+static void lines_prog(int pct, const WCHAR *what) {
+    wprintf(L"PROGRESS\t%d\t%ls\n", pct, what); fflush(stdout);
+}
+/* The result of a check, in the style of wxrsetup's chk(): 1 pass, 0 fail, -1 warning, 2 note. */
+static void lines_chk(int ok, const WCHAR *fmt, ...) {
+    WCHAR m[1024]; va_list ap; va_start(ap, fmt); _vsnwprintf(m, 1023, fmt, ap); m[1023] = 0; va_end(ap);
+    if (ok == -1) lines_out(L"WARN", m);
+    else if (ok == 0) lines_out(L"FAIL", m);
+    else if (ok == 2) lines_out(L"NOTE", m);
+    else lines_out(L"OK", m);
+}
+
 static void logv(const WCHAR *lvl, const WCHAR *fmt, va_list ap) {
     WCHAR msg[2048]; char u8[6200]; SYSTEMTIME t;
     _vsnwprintf(msg, 2047, fmt, ap); msg[2047] = 0;
-    if (!g_quiet || wcscmp(lvl, L"INFO")) { if (!wcscmp(lvl, L"INFO")) { wprintf(L"%ls\n", msg); fflush(stdout); } else fwprintf(stderr, L"%ls: %ls\n", lvl, msg); }
+    if (g_lines) { lines_out(lvl, msg); }   /* the machine-readable line replaces the console line */
+    else if (!g_quiet || wcscmp(lvl, L"INFO")) { if (!wcscmp(lvl, L"INFO")) { wprintf(L"%ls\n", msg); fflush(stdout); } else fwprintf(stderr, L"%ls: %ls\n", lvl, msg); }
     if (g_log) { GetLocalTime(&t); WideCharToMultiByte(CP_UTF8, 0, msg, -1, u8, sizeof u8, NULL, NULL);
         fprintf(g_log, "%04u-%02u-%02u %02u:%02u:%02u %-5ls %s\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, lvl, u8); fflush(g_log); }
 }
@@ -676,6 +710,7 @@ static int cmd_add(WCHAR **paths, int npaths, WCHAR **dpaths, int ndpaths, int f
         if (!p->framework && !p->resource) make_data_dirs(p->family);
         if (p->replaces[0]) { info(L"  %ls replaces %ls", p->fullname, p->replaces); unregister_pkg(p->replaces, 0); }
         info(L"Installed %ls", p->fullname);
+        if (g_lines) lines_data(L"installed", p->fullname);
         if (!p->framework && !p->resource && gdk_on()) { WCHAR d[MAX_PATH]; _snwprintf(d, MAX_PATH, L"%ls\\WindowsApps\\%ls", g_root, p->fullname); gdk_gameinput(d); }
     }
     /* a new app: start menu entry, icon and display name (wxr sync). Without it the app was installed but neither in the start menu nor
@@ -753,6 +788,7 @@ static int cmd_remove(const WCHAR *full, int preserve) {
     gc_store();
     st_shell_sync();                                  /* its Start menu entries go with it */
     info(L"Removed %ls", full);
+    if (g_lines) lines_out(L"OK", full);              /* the caller wants to know it is done */
     return 0;
 }
 
@@ -818,6 +854,155 @@ static int cmd_list(int all_users, int json, const WCHAR *types, const WCHAR *na
     return 0;
 }
 
+/* ================= the XAML framework the layer can serve =================
+ *
+ * The layer implements the Windows 10 2004 (19041) private interfaces: src\dcomp\src\comp_core.c
+ * and comp_visual.c target "19041 XAML" specifically.  The Store, on the other hand, always
+ * offers the NEWEST release of a product, and by 2025 that release is a Windows 11 era one that
+ * needs a newer XAML framework than the layer emulates:
+ *
+ *     Microsoft.UI.Xaml 2.6  (June 2021)  -> the last one of the 19041 / 20H2 era  -> OK
+ *     Microsoft.UI.Xaml 2.7  (Sept. 2021)  -> 21H2 era                                -> borderline
+ *     Microsoft.UI.Xaml 2.8  (July 2022)  -> Windows 11 era                           -> NOT OK
+ *
+ * Installing a 2.8-era app therefore produced an app that aborted during its own start-up
+ * (exit code 1, not a crash): its XAML framework asked for an interface that does not exist in
+ * the layer.  The ceiling below keeps the Store from handing out releases the environment
+ * cannot run, and explains the refusal instead of failing later with a cryptic exit code.
+ *
+ * The ceiling is derived from the environment's own image build (g_osver, filled in by
+ * pick_root() from environment.ini), so a Win11 image would get the 2.8 ceiling. */
+
+/* The newest Microsoft.UI.Xaml.<n> the layer can serve, for a given image build.
+ *
+ * The key is the PLATFORM version (the third number of 10.0.<platform>.<revision>), not the
+ * branch build: 19041, 19042, 19043, 19044 and 19045 are all the same platform (20H2 / 22H2),
+ * they only differ in which preview or servicing branch the image came from.  The layer
+ * implements the 19041 private interfaces, so the whole 1904x family shares one ceiling.
+ *
+ *   platform 19041 (Win10 20H2 and 22H2) -> Microsoft.UI.Xaml 2.6 (June 2021)
+ *   platform 22000 (Windows 11)          -> Microsoft.UI.Xaml 2.8 (July 2022)
+ *
+ * g_osver is filled in by pick_root() from environment.ini; pick_root() already maps the
+ * 1904x branch builds onto the 19045 product version, so the platform number is what arrives
+ * here. */
+static unsigned st_xaml_ceiling(void) {
+    ULONGLONG osv = 0; unsigned platform;
+    if (!parse_ver(g_osver, &osv)) return 6;
+    platform = (unsigned)((osv >> 16) & 0xFFFF);      /* 10.0.<platform>.<revision> */
+    if (platform >= 22000) return 8;                   /* Windows 11 */
+    return 6;                                          /* 19041 and the whole 1904x family */
+}
+/* The framework's own version inside a moniker.
+ *   "Microsoft.UI.Xaml.2.8_8.2501.31001.0_x64__8wekyb3d8bbwe" -> 8
+ * The name carries the version as "<family>.<minor>" (Microsoft.UI.Xaml.2.8 is family 2,
+ * version 8), and that version is what the layer's ceiling applies to: 2.6 is the last
+ * release of the 19041 era, 2.7 the 21H2 one, 2.8 the Windows 11 one. */
+static int st_xaml_major(const WCHAR *moniker)
+{
+    const WCHAR *p, *q; unsigned v = 0, minor = 0;
+    if (!moniker) return 0;
+    if (!(p = wcsstr(moniker, L"Microsoft.UI.Xaml."))) return 0;
+    p += wcslen(L"Microsoft.UI.Xaml.");
+    /* "<family>.<version>": the family is skipped, the version is what counts. */
+    for (q = p; *q >= L'0' && *q <= L'9'; q++) ;
+    if (*q != L'.') return 0;
+    p = q + 1;
+    for (q = p; *q >= L'0' && *q <= L'9'; q++) minor = minor * 10 + (unsigned)(*q - L'0');
+    if (q == p) return 0;
+    (void)v;
+    return (int)minor;
+}
+
+/* ================= check =================
+ * wxrpkg check: report the installed packages that this environment CANNOT run.
+ *
+ * This is the counterpart of the Store's version ceiling (store.inc): the ceiling stops a
+ * too-new package from being installed, but an environment that was set up before the
+ * ceiling existed (or that got one from another source) keeps it.  Such a package makes its
+ * app abort during start-up with exit code 1 and no message, which is impossible to
+ * diagnose from the outside -- so this command names it and says why.
+ *
+ * A package is incompatible when either
+ *   - its TargetMinVersion is above the image's version (g_osver), or
+ *   - it is a Microsoft.UI.Xaml framework whose major version is above the ceiling.
+ */
+static int cmd_check(int all_users, int json) {
+    WCHAR pat[MAX_PATH]; WIN32_FIND_DATAW fd; HANDLE h; int n = 0;
+    ULONGLONG osv = 0; unsigned xceil = 0;
+    WCHAR lastbad[MAX_PATH];
+    parse_ver(g_osver, &osv);
+    xceil = st_xaml_ceiling();
+    if (json) fputs("[\n", stdout);
+    _snwprintf(pat, MAX_PATH, L"%ls\\ProgramData\\Packages\\*.ini", g_root);
+    if ((h = FindFirstFileW(pat, &fd)) != INVALID_HANDLE_VALUE) {
+        do {
+            WCHAR full[400], nm[256], vs[32], om[32], rs[8], owner[64]; ULONGLONG mv = 0;
+            int bad = 0; const WCHAR *why = L"";
+            if (fd.cFileName[0] == '.') continue;
+            lstrcpynW(full, fd.cFileName, 400); full[wcslen(full) - 4] = 0;
+            rec_get(full, L"Name", nm, 256); rec_get(full, L"Version", vs, 32);
+            rec_get(full, L"TargetMinVersion", om, 32); rec_get(full, L"IsResourcePackage", rs, 8);
+            if (!nm[0]) continue;
+            /* a resource pack is fine: it only carries resources for a main package */
+            if (!wcscmp(rs, L"True")) continue;
+            if (om[0] && parse_ver(om, &mv) && mv > osv) { bad = 1; why = L"it needs a newer Windows than this environment provides"; }
+            else if (st_xaml_major(full) > (int)xceil) { bad = 1; why = L"it needs a newer Microsoft.UI.Xaml than this environment provides"; }
+            if (!bad) continue;
+            owner[0] = 0;
+            if (all_users) {
+                WCHAR us[MAX_PATH]; WIN32_FIND_DATAW ud; HANDLE hu;
+                _snwprintf(us, MAX_PATH, L"%ls\\Users\\*", g_root);
+                if ((hu = FindFirstFileW(us, &ud)) != INVALID_HANDLE_VALUE) {
+                    do { WCHAR *l, *s; if (!(ud.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || ud.cFileName[0] == '.') continue;
+                         l = user_list(ud.cFileName);
+                         for (s = l; *s; s += wcslen(s) + 1) if (!_wcsicmp(s, full)) { lstrcpynW(owner, ud.cFileName, 64); break; }
+                         free(l);
+                    } while (!owner[0] && FindNextFileW(hu, &ud));
+                    FindClose(hu);
+                }
+            } else lstrcpynW(owner, g_user, 64);
+            n++;
+            lstrcpynW(lastbad, full, MAX_PATH);
+            if (json) {
+                if (n > 1) fputs(",\n", stdout);
+                fputs("\n{\"PackageFullName\":", stdout); json_str(stdout, full);
+                fputs(",\"Name\":", stdout); json_str(stdout, nm);
+                fputs(",\"Version\":", stdout); json_str(stdout, vs);
+                fputs(",\"RequiresWindows\":", stdout); json_str(stdout, om[0] ? om : L"");
+                fputs(",\"EnvironmentWindows\":", stdout); json_str(stdout, g_osver);
+                fputs(",\"Reason\":", stdout); json_str(stdout, why);
+                fputs(",\"Users\":", stdout); json_str(stdout, owner);
+                fputs("}", stdout);
+            } else if (g_lines) {
+                /* Machine-readable: one DATA pair per offending package, so a UI can
+                   list them, plus a FAIL line that states how many there are. */
+                lines_data(L"package", full);
+                lines_data(L"name", nm);
+                lines_data(L"requires", om[0] ? om : L"?");
+                lines_data(L"reason", why);
+                lines_data(L"remove", full);
+            } else {
+                wprintf(L"%ls\n", full);
+                wprintf(L"  %ls (needs Windows %ls; this environment is %ls)\n", nm, om[0] ? om : L"?", g_osver);
+                wprintf(L"  %ls\n", why);
+                wprintf(L"  remove it with: wxrpkg remove %ls\n", full);
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    if (json) fputs(n ? "\n]\n" : "]\n", stdout);
+    else if (!n && !g_lines) wprintf(L"Every installed package is compatible with this environment (Windows %ls).\n", g_osver);
+    if (g_lines) {
+        if (n) {
+            WCHAR m[160];
+            _snwprintf(m, 160, L"%d installed package(s) need a newer Windows than this environment provides", n);
+            lines_out(L"FAIL", m);
+            lines_data(L"incompatible", lastbad);
+        } else lines_out(L"OK", L"every installed package is compatible with this environment");
+    }
+    return n ? 1 : 0;}
+
 #include "store.inc"   /* wxrpkg store: packages from Microsoft's delivery service */
 #include "gdk.inc"     /* wxrpkg gdk: the runtime of GDK PC games */
 
@@ -835,9 +1020,15 @@ static void usage(void) {
             L"        downloads a free Store app (e.g. 9WZDNCRFHVN5 or Microsoft.WindowsCalculator_8wekyb3d8bbwe) and the\n"
             L"        frameworks it still needs from Microsoft's delivery service and installs them. No account is used;\n"
             L"        paid or encrypted packages cannot be installed.\n"
+            L"  wxrpkg [--root <dir>] check [--all-users] [--json]\n"
+            L"        reports the installed packages this environment cannot run: they need a newer Windows (or a newer\n"
+            L"        Microsoft.UI.Xaml) than the environment provides. Such an app aborts during start-up with no message.\n"
             L"  wxrpkg [--root <dir>] gdk [--remove] [--force-update]\n"
             L"        sets up the runtime of GDK PC games: three files of Microsoft's Gaming Services package (downloaded) and\n"
-            L"        GameInput from each installed game's own redistributable. --remove deletes them again.\n", WXR_PKG_VERSION);
+            L"        GameInput from each installed game's own redistributable. --remove deletes them again.\n\n"
+            L"options:\n"
+            L"  --root <dir>      environment folder (default: the folder this exe lives in, else %%WXR_ROOT%%, else C:\\WXR)\n"
+            L"  --lines           machine-readable output: <KIND>, a tab, the text; UTF-8 (for the GUI installer)\n", WXR_PKG_VERSION);
 }
 int wmain(int argc, WCHAR **argv) {
     const WCHAR *root = NULL, *cmd = NULL, *types = L"main,framework", *name = NULL, *pub = NULL; WCHAR **pos = (WCHAR **)calloc(argc + 1, sizeof(WCHAR *)); int npos = 0, i, rc;
@@ -858,17 +1049,20 @@ int wmain(int argc, WCHAR **argv) {
         else if (!wcscmp(argv[i], L"--download-only")) download_only = 1;
         else if (!wcscmp(argv[i], L"--check")) download_only = 2;          /* store: only say what would happen */
         else if (!wcscmp(argv[i], L"--progress")) g_progress = 1;
+        else if (!wcscmp(argv[i], L"--lines")) g_lines = 1;
         else if (!wcscmp(argv[i], L"--help") || !wcscmp(argv[i], L"/?")) { usage(); return 0; }
         else if (argv[i][0] == '-' && argv[i][1] == '-') { usage(); fwprintf(stderr, L"\nunknown option %ls\n", argv[i]); return 2; }
         else if (!cmd) cmd = argv[i]; else pos[npos++] = argv[i];
     }
     if (!cmd) { usage(); return 2; }
+    if (g_lines) { _setmode(_fileno(stdout), _O_U8TEXT); g_quiet = 1; }   /* UTF-8 for the caller; the console text is the lines format */
     if (json) g_quiet = 1;
     if (!pick_root(root)) return 1;
     if (!wcscmp(cmd, L"add")) { if (!npos) { usage(); return 2; } rc = cmd_add(pos, npos, dep, ndep, force_update, any_os); }
     else if (!wcscmp(cmd, L"list")) rc = cmd_list(all_users, json, types, name, pub);
     else if (!wcscmp(cmd, L"remove")) { if (npos != 1) { usage(); return 2; } rc = cmd_remove(pos[0], preserve); }
     else if (!wcscmp(cmd, L"store")) { if (npos != 1) { usage(); return 2; } rc = cmd_store(pos[0], download_only, force_update, any_os); }
+    else if (!wcscmp(cmd, L"check")) { rc = cmd_check(all_users, json); }
     else if (!wcscmp(cmd, L"gdk")) { if (npos) { usage(); return 2; } rc = cmd_gdk(remove, force_update); }
     else { usage(); return 2; }
     if (g_log) fclose(g_log);

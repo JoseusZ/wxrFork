@@ -63,6 +63,13 @@
 	<LayerRuntime Include="$(OutDir)wxr.exe" />
 	<LayerRuntime Include="$(OutDir)wxrsvc.exe" />
 	<LayerRuntime Include="$(OutDir)wxruninstall.exe" />
+	<!-- wxrrun.exe: the launcher AND the post-mortem debugger.  The broker runs it in
+		 post-mortem mode when an app dies, to write &lt;root&gt;\Logs\last_failure_report.txt;
+		 without it in the release there is NO post-mortem report at all, so the user is told
+		 "the app crashed" with no reason.  It looks for &lt;root&gt;\wxrrun.exe and then
+		 &lt;root&gt;\Layer\wxrrun.exe, and the layer tree is copied wholesale into &lt;root&gt;\Layer,
+		 so shipping it here is enough. -->
+	<LayerRuntime Include="$(OutDir)wxrrun.exe" />
 	<!-- wxrsetup: the setup engine plus wimlib, which it uses to read the Windows ISO. -->
 	<SetupBinaries Include="$(SetupOut)wxrsetup.exe" />
 	<SetupBinaries Include="$(SetupOut)libwim-15.dll" />

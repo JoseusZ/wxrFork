@@ -11,9 +11,13 @@ static void err_log(const char *fn, HRESULT hr, const WCHAR *msg, UINT32 n, void
   if (GetEnvironmentVariableA("WXR_LOGERR_STACK", NULL, 0)) log_callers("[err]   stack");
 }
 static FARPROC err_real(const char *name) { HMODULE m = LoadLibraryA("api-ms-win-core-winrt-error-l1-1-0.dll"); FARPROC p = m ? GetProcAddress(m, name) : NULL; return p; }
+/* The fail-fast handler (wxrtrap.inc) needs to know WHICH HRESULT the app was carrying when it hit "int 3": the .NET Native
+   runtime raises a different exception per HRESULT (invalid cast, not implemented, null reference...).  Remember the last one. */
+static void wxr_trap_note_hresult(HRESULT hr);
 __declspec(dllexport) BOOL WINAPI RoOriginateError(HRESULT hr, void *msg)
 { typedef BOOL (WINAPI *F)(HRESULT, void *); static F f; UINT32 n = 0; const WCHAR *s = msg && hs_init() ? p_raw(msg, &n) : NULL;
   err_log("RoOriginateError", hr, s, n, WXR_RETURN_ADDRESS());
+  if (FAILED(hr)) wxr_trap_note_hresult(hr);
   { char w[16], md[64] = ""; static LONG k; if (GetEnvironmentVariableA("WXR_ERRSTACK", w, 16) && (HRESULT)strtoul(w, NULL, 16) == hr) {   /* WXR_ERRSTACK=<hr hex> [WXR_ERRSTACK_MOD=<module name part>] */
       HMODULE em = NULL; char ep[MAX_PATH] = ""; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)WXR_RETURN_ADDRESS(), &em); if (em) GetModuleFileNameA(em, ep, MAX_PATH);
       if ((!GetEnvironmentVariableA("WXR_ERRSTACK_MOD", md, 64) || strstr(CharLowerA(ep), CharLowerA(md))) && InterlockedIncrement(&k) <= 12) log_callers("error"); } }
@@ -32,7 +36,9 @@ __declspec(dllexport) HRESULT WINAPI GetRestrictedErrorInfo(IUnknown **out) {
   return hr; }
 __declspec(dllexport) BOOL WINAPI RoOriginateErrorW(HRESULT hr, UINT n, const WCHAR *msg)
 { typedef BOOL (WINAPI *F)(HRESULT, UINT, const WCHAR *); static F f;
-  err_log("RoOriginateErrorW", hr, msg, msg ? (n ? n : (UINT)lstrlenW(msg)) : 0, WXR_RETURN_ADDRESS()); if (!f) f = (F)err_real("RoOriginateErrorW"); return f ? f(hr, n, msg) : FALSE; }
+  err_log("RoOriginateErrorW", hr, msg, msg ? (n ? n : (UINT)lstrlenW(msg)) : 0, WXR_RETURN_ADDRESS());
+  if (FAILED(hr)) wxr_trap_note_hresult(hr);
+  if (!f) f = (F)err_real("RoOriginateErrorW"); return f ? f(hr, n, msg) : FALSE; }
 /* kernel32 (Win10 1703+): custom crash-report metadata. Win7 WER has none; accepted and dropped. The Store P/Invokes it from a static
    constructor - as a missing export it became a TypeInitializationException in a dispatcher callback. */
 __declspec(dllexport) HRESULT WINAPI WerRegisterCustomMetadata(const WCHAR *key, const WCHAR *value) { (void)value; return key ? S_OK : E_INVALIDARG; }
@@ -40,6 +46,7 @@ __declspec(dllexport) HRESULT WINAPI WerUnregisterCustomMetadata(const WCHAR *ke
 __declspec(dllexport) BOOL WINAPI RoOriginateLanguageException(HRESULT hr, void *msg, IUnknown *lang)
 { typedef BOOL (WINAPI *F)(HRESULT, void *, IUnknown *); static F f; UINT32 n = 0; const WCHAR *s = msg && hs_init() ? p_raw(msg, &n) : NULL;
   err_log("RoOriginateLanguageException", hr, s, n, WXR_RETURN_ADDRESS());
+  if (FAILED(hr)) wxr_trap_note_hresult(hr);
   { HMODULE cm = NULL; WCHAR cp[MAX_PATH] = L""; if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)WXR_RETURN_ADDRESS(), &cm)
       && GetModuleFileNameW(cm, cp, MAX_PATH) && wcsstr(cp, L"\\WindowsApps\\") && !wcsstr(cp, L"Microsoft.UI.Xaml")) { static LONG k; if (InterlockedIncrement(&k) <= 20) { log_callers("language exception");
         /* .NET Native's exception object gives the stack where it was THROWN (ILanguageExceptionStackBackTrace); the stack above is often

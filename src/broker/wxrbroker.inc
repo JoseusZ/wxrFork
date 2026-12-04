@@ -67,20 +67,29 @@ static void broker_pipe_name(char *out, size_t cap)
     _snprintf(out, cap, "\\\\.\\pipe\\wxr.broker.%lu", (unsigned long)sid);
 }
 
-/* A readable name for the failure record, so the user sees "Microsoft.WindowsStore"
-   and not "Microsoft.WindowsStore_8wekyb3d8bbwe!App".  The AUMID is kept separately
-   in the `aumid=` field, so nothing is lost.  Falls back to the exe's file name. */
+/* A readable name for the failure record.
+ *
+ * The AUMID is "PackageFamilyName!AppId", and for most Microsoft apps the AppId is the
+ * literal string "App" - so taking the part after the '!' produced "app=App", which says
+ * nothing at all when a dozen apps are installed.  The package family name IS the app's
+ * identity ("Microsoft.ScreenSketch_8wekyb3d8bbwe"), so that is what we record.
+ *
+ * The AUMID is kept separately in the `aumid=` field, so nothing is lost.  Falls back to
+ * the exe's file name when there is no AUMID at all. */
 static const char *broker_app_name(const char *aumid, const char *exe)
 {
-    static char name[128];
+    static char name[160];
     const char *base = aumid, *p;
     size_t n;
     name[0] = 0;
     if (aumid && *aumid) {
-        for (p = aumid; *p; p++) if (*p == '!') { base = p + 1; break; }
-        n = strlen(base);
+        /* the family name: everything before the '!' */
+        for (p = aumid; *p; p++) if (*p == '!') { base = p; break; }
+        n = (size_t)(base - aumid);
         if (n >= sizeof name) n = sizeof name - 1;
-        memcpy(name, base, n); name[n] = 0;
+        if (n) { memcpy(name, aumid, n); name[n] = 0; return name; }
+        /* no '!' at all: the AUMID is malformed, use it whole */
+        lstrcpynA(name, aumid, sizeof name);
         if (name[0]) return name;
     }
     if (exe && *exe) {
@@ -122,6 +131,20 @@ static void broker_request(const char *req, char *reply, int cap)
        show up in the process snapshot. */
     InterlockedExchange(&g_broker_last_activation, (LONG)GetTickCount());
     L("activate %s -> %s (pid %lu)", aumid, exe, (unsigned long)pid);
+    /* Verify the start-up before answering.  The process existing is not the same as the app
+       working: an app that binds to a framework the layer does not emulate (Microsoft.UI.Xaml
+       2.8 on a 19041 image) aborts with exit code 1 right away, and the user would see a
+       successful activation followed by nothing at all.  A healthy app keeps running, so the
+       wait costs nothing in the normal case. */
+    { char vhr[32], vdet[512];
+      if (!watch_verify_startup((DWORD)pid, vhr, sizeof vhr, vdet, sizeof vdet)) {
+          char msg[700];
+          _snprintf(msg, sizeof msg, "%s (%s). The details are in %s\\Logs\\failures.log", vdet, aumid, g_broker_root);
+          L("activate %s: the app died during start-up: %s", aumid, vdet);
+          svc_log_failure(broker_app_name(aumid, exe), aumid, exe, "startup", vhr, vdet);
+          _snprintf(reply, cap, "error %s", msg);
+          InterlockedDecrement(&g_broker_busy);
+          return; } }
     _snprintf(reply, cap, "ok %lu", (unsigned long)pid);
     InterlockedDecrement(&g_broker_busy);
 }

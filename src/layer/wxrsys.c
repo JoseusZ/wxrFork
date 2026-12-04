@@ -147,6 +147,10 @@ __declspec(dllexport) VOID WINAPI RaiseFailFastException(PEXCEPTION_RECORD r, PC
 #include "wxrbuiltin.inc"
 #include "wxrscm.inc"
 #include "wxrpackage.inc"
+/* the crash trap: explains an unhandled exception instead of dying silently (FASE 4).
+   It sits here because it needs g_aumid (wxrpackage.inc) and must be callable from
+   wxr_start (wxrldr.inc, below). */
+#include "wxrtrap.inc"
 #include "wxrldr.inc"       /* the loader layer: runs the image's Win10 files */
 #include "wxrstorage.inc"   /* StorageFolder stand-in for Package.InstalledLocation */
 #include "wxrprop.inc"      /* MF property handler for tags, propsys lookup, no third-party in-proc COM */

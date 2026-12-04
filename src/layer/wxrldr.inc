@@ -497,6 +497,9 @@ static void wxr_start(HINSTANCE self) {
   g_qvm = (PFN_NtQVM_)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryVirtualMemory");
   if (!wxr_hook_map()) { slog("[ldr] could not hook NtMapViewOfSection: loader layer OFF"); return; }
   g_wxr_on = 1;
+  /* Explain the crash instead of dying silently: the filter names the exception, the
+     faulting module+offset and writes it into <root>\Logs\failures.log. */
+  wxr_trap_install();
   slog("[ldr] WXR loader layer on: root %ls (%ls), image %ls", g_wxr_root, g_wxr_rootnt, g_wxr_img);
   /* the exe: its real import directory is in the file (the launcher replaced the in-memory one with a single import of wxrsys) */
   GetModuleFileNameW(NULL, exe, MAX_PATH);

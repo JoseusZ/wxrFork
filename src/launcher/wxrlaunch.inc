@@ -13,6 +13,7 @@
    the pointer would be garbage (C4013 + C4312).  Include it here so the file is self-contained. */
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 typedef LONG (NTAPI *PFN_NCUP_)(PHANDLE, PHANDLE, ACCESS_MASK, ACCESS_MASK, PVOID, PVOID, ULONG, ULONG, PVOID, PVOID, PVOID);
 static PFN_NCUP_ g_ncup;
 typedef struct { ULONG_PTR Attribute; SIZE_T Size; ULONG_PTR Value; PSIZE_T ReturnLength; } PSATTR_;
@@ -40,26 +41,52 @@ static void *iat_patch(HMODULE mod, const char *dll, const char *fn, void *hook)
     return NULL;
 }
 typedef LONG (NTAPI *PFN_NtQIP_)(HANDLE, int, PVOID, ULONG, PULONG);
+/* The import block that replaces the exe's own import directory in memory.
+   Its layout is fixed and small:
+      0   : IMAGE_IMPORT_DESCRIPTOR[2]   40 bytes (one real descriptor + the NULL terminator)
+      48  : ILT entry                    8 bytes  (RVA of the hint/name)
+      64  : IAT entry                    8 bytes  (RVA of the hint/name)
+      80  : hint (2 bytes) + "WxrUnimpl" + NUL
+      112 : the dll name
+   The largest name written here is "wxrsys.dll" (10 chars), so the block needs 112 + 10 + 1 = 123
+   bytes.  It used to be a fixed 512, which made the injection fail on any exe whose writable
+   section had less than 512 bytes of slack: the Windows 10 Calculator (Calculator.exe, build
+   10.1804.11545.0) has only 240, and it could not be started at all
+   ("no slack in a writable section of the exe for the import block"). */
+#define WXR_IB_ILT   48
+#define WXR_IB_IAT   64
+#define WXR_IB_HINT  80
+#define WXR_IB_NAME  112
+#define WXR_IB_NEED  (WXR_IB_NAME + 32 + 1)   /* 145: room for a dll name up to 32 chars */
 static int wxr_inject(HANDLE proc, const char *dll)
 {
     PFN_NtQIP_ q = (PFN_NtQIP_)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryInformationProcess");
-    struct { LONG st; PVOID peb; ULONG_PTR aff, prio, pid, ppid; } pbi; ULONG_PTR base = 0; SIZE_T n; IMAGE_DOS_HEADER dos; IMAGE_NT_HEADERS64 nt; BYTE blk[512]; BYTE *rb = NULL; DWORD rva, old;
+    struct { LONG st; PVOID peb; ULONG_PTR aff, prio, pid, ppid; } pbi; ULONG_PTR base = 0; SIZE_T n; IMAGE_DOS_HEADER dos; IMAGE_NT_HEADERS64 nt; BYTE blk[WXR_IB_NEED]; BYTE *rb = NULL; DWORD rva, old, best = 0; size_t need;
     memset(&pbi, 0, sizeof pbi);
     if (!q || q(proc, 0, &pbi, sizeof pbi, NULL) < 0 || !ReadProcessMemory(proc, (BYTE *)pbi.peb + 0x10, &base, 8, &n)) { WXR_OUT("  [wxr]  cannot read the PEB\n"); return 0; }
     if (!ReadProcessMemory(proc, (void *)base, &dos, sizeof dos, &n) || !ReadProcessMemory(proc, (void *)(base + dos.e_lfanew), &nt, sizeof nt, &n)) { WXR_OUT("  [wxr]  cannot read the exe headers\n"); return 0; }
     /* the block goes into the slack at the end of a writable section (VxKex refuses import tables outside the image:
        STATUS_IMPORT_TABLE_TAMPERING_DETECTED; the loader writes the IAT, so the section must be writable) */
-    { IMAGE_SECTION_HEADER sh[96]; int ns = nt.FileHeader.NumberOfSections, s; if (ns > 96) ns = 96;
+    /* the exact number of bytes needed depends on the length of the dll name, so a section with
+       less room than the whole block can still be used. */
+    need = WXR_IB_NAME + strlen(dll) + 1;
+    if (need > sizeof blk) need = sizeof blk;
+    { IMAGE_SECTION_HEADER sh[96]; int ns = nt.FileHeader.NumberOfSections, s;
       if (!ReadProcessMemory(proc, (void *)(base + dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader), sh, ns * sizeof sh[0], &n)) { WXR_OUT("  [wxr]  cannot read the section table\n"); return 0; }
       for (s = 0; s < ns && !rb; s++) { DWORD vs = sh[s].Misc.VirtualSize ? sh[s].Misc.VirtualSize : sh[s].SizeOfRawData, start = (sh[s].VirtualAddress + vs + 15) & ~15u, end = (sh[s].VirtualAddress + vs + 0xFFF) & ~0xFFFu;
-        if ((sh[s].Characteristics & IMAGE_SCN_MEM_WRITE) && end > start && end - start >= sizeof blk) rb = (BYTE *)(base + start); } }
-    if (!rb) { WXR_OUT("  [wxr]  no slack in a writable section of the exe for the import block\n"); return 0; }
+        if ((sh[s].Characteristics & IMAGE_SCN_MEM_WRITE) && end > start && end - start >= need) rb = (BYTE *)(base + start);
+        else if ((sh[s].Characteristics & IMAGE_SCN_MEM_WRITE) && end > start && end - start > best) best = end - start; } }
+    if (!rb) { WXR_OUT("  [wxr]  no slack in a writable section of the exe for the import block (need %lu bytes, the largest writable section has %lu)\n", (unsigned long)need, (unsigned long)best); return 0; }
     rva = (DWORD)((ULONG_PTR)rb - base); memset(blk, 0, sizeof blk);
     /* 0: 2 descriptors (40)  48: ILT  64: IAT  80: hint+name  112: dll name */
-    { IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)blk; d->OriginalFirstThunk = rva + 48; d->Name = rva + 112; d->FirstThunk = rva + 64; }
-    *(ULONGLONG *)(blk + 48) = rva + 80; *(ULONGLONG *)(blk + 64) = rva + 80; memcpy(blk + 82, "WxrUnimpl", 11); lstrcpynA((char *)blk + 112, dll, 200);
-    if (!VirtualProtectEx(proc, rb, sizeof blk, PAGE_READWRITE, &old) || !WriteProcessMemory(proc, rb, blk, sizeof blk, &n)) { WXR_OUT("  [wxr]  cannot write the import block (%lu)\n", GetLastError()); return 0; }
-    VirtualProtectEx(proc, rb, sizeof blk, old, &old);
+    { IMAGE_IMPORT_DESCRIPTOR *d = (IMAGE_IMPORT_DESCRIPTOR *)blk; d->OriginalFirstThunk = rva + WXR_IB_ILT; d->Name = rva + WXR_IB_NAME; d->FirstThunk = rva + WXR_IB_IAT; }
+    *(ULONGLONG *)(blk + WXR_IB_ILT) = rva + WXR_IB_HINT; *(ULONGLONG *)(blk + WXR_IB_IAT) = rva + WXR_IB_HINT;
+    memcpy(blk + WXR_IB_HINT + 2, "WxrUnimpl", 11);
+    /* the name is copied bounded by the space actually reserved (need - WXR_IB_NAME), not by the
+       whole buffer, so the written block never exceeds the slack that was found */
+    { size_t nlen = need - WXR_IB_NAME; if (nlen > 32) nlen = 32; memcpy(blk + WXR_IB_NAME, dll, nlen); blk[WXR_IB_NAME + nlen] = 0; }
+    if (!VirtualProtectEx(proc, rb, need, PAGE_READWRITE, &old) || !WriteProcessMemory(proc, rb, blk, need, &n)) { WXR_OUT("  [wxr]  cannot write the import block (%lu)\n", GetLastError()); return 0; }
+    VirtualProtectEx(proc, rb, need, old, &old);
     nt.OptionalHeader.DataDirectory[1].VirtualAddress = rva; nt.OptionalHeader.DataDirectory[1].Size = 40;
     nt.OptionalHeader.DataDirectory[11].VirtualAddress = 0; nt.OptionalHeader.DataDirectory[11].Size = 0;
     if (!VirtualProtectEx(proc, (void *)(base + dos.e_lfanew), sizeof nt, PAGE_READWRITE, &old) || !WriteProcessMemory(proc, (void *)(base + dos.e_lfanew), &nt, sizeof nt, &n)) { WXR_OUT("  [wxr]  cannot patch the exe headers (%lu)\n", GetLastError()); return 0; }
@@ -112,6 +139,66 @@ static DWORD wxr_start_exe(const char *root, const char *exe, const char *args, 
     if (pio) *pio = pi; else { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
     return pi.dwProcessId;
 }
+/* Split a PackageFullName into its parts.
+ *
+ * The format is Name_Version_Arch_ResourceId_PublisherId, but the ResourceId may be empty
+ * (a package with no resource id), and the Name may itself contain underscores (for
+ * example "Microsoft.VCLibs.140.00" has none, but "Microsoft.UI.Xaml.2.7" does).  The
+ * PublisherId is the last field and never contains an underscore, and the Arch is the
+ * field before it.
+ *
+ * The old code used two sscanf patterns, one for a non-empty ResourceId and one for an
+ * empty one.  sscanf cannot tell "the field was empty" from "the pattern did not match",
+ * so a key with an empty ResourceId only worked by accident (the first scan failed on the
+ * empty field and fell through to the second pattern), and any other shape of key was
+ * silently skipped - which showed up as "package family X is not registered" for a package
+ * that WAS installed.
+ *
+ * So: split the key on '_' from the RIGHT.  The last field is the PublisherId, the one
+ * before it is the ResourceId (possibly empty), and everything before that is
+ * Name_Version_Arch, which we split on '_' from the LEFT.
+ *
+ * Returns 1 on success.  All outputs are set to "" when the key does not have the shape. */
+static int wxr_split_fullname(const char *key, char *name, size_t name_cap,
+                              char *ver, size_t ver_cap, char *arch, size_t arch_cap,
+                              char *rid, size_t rid_cap, char *pid, size_t pid_cap)
+{
+    const char *us_pid = NULL, *us_rid = NULL, *us_arch = NULL, *us_ver = NULL, *q;
+    size_t n;
+    if (!key || !key[0]) return 0;
+    if (name && name_cap) name[0] = 0;
+    if (ver && ver_cap) ver[0] = 0;
+    if (arch && arch_cap) arch[0] = 0;
+    if (rid && rid_cap) rid[0] = 0;
+    if (pid && pid_cap) pid[0] = 0;
+
+    /* The underscores, from the right:
+         us_pid  - the last '_'      -> PublisherId is after it
+         us_rid  - the one before    -> ResourceId is between us_rid and us_pid (may be empty)
+         us_arch - the one before    -> Arch is between us_arch and us_rid
+         us_ver  - the one before    -> Version is between us_ver and us_arch
+       Everything before us_ver is the Name (it may contain underscores itself). */
+    for (q = key; *q; q++) if (*q == '_') us_pid = q;
+    if (!us_pid) return 0;                               /* no underscore at all: not a full name */
+    if (pid && pid_cap) { n = strlen(us_pid + 1); if (n >= pid_cap) n = pid_cap - 1; memcpy(pid, us_pid + 1, n); pid[n] = 0; }
+    if (us_pid == key) return 0;
+
+    for (q = key; q < us_pid; q++) if (*q == '_') us_rid = q;
+    if (us_rid) { if (rid && rid_cap) { n = (size_t)(us_pid - us_rid - 1); if (n >= rid_cap) n = rid_cap - 1; memcpy(rid, us_rid + 1, n); rid[n] = 0; } }
+    else if (rid && rid_cap) rid[0] = 0;                /* no ResourceId field at all */
+    if (!us_rid) us_rid = us_pid;
+
+    for (q = key; q < us_rid; q++) if (*q == '_') us_arch = q;
+    if (!us_arch) return 0;                             /* need at least Name_Version_Arch */
+    if (arch && arch_cap) { n = (size_t)(us_rid - us_arch - 1); if (n >= arch_cap) n = arch_cap - 1; memcpy(arch, us_arch + 1, n); arch[n] = 0; }
+
+    for (q = key; q < us_arch; q++) if (*q == '_') us_ver = q;
+    if (!us_ver) return 0;                              /* need at least Name_Version */
+    if (ver && ver_cap) { n = (size_t)(us_arch - us_ver - 1); if (n >= ver_cap) n = ver_cap - 1; memcpy(ver, us_ver + 1, n); ver[n] = 0; }
+    if (name && name_cap) { n = (size_t)(us_ver - key); if (n >= name_cap) n = name_cap - 1; memcpy(name, key, n); name[n] = 0; }
+    return 1;
+}
+
 /* AUMID -> exe path and the -ServerName argument. Highest registered version of the family wins. */
 static int wxr_resolve_aumid(const char *root, const char *aumid, char *exe, char *server, char *err, int ecap)
 {
@@ -121,9 +208,8 @@ static int wxr_resolve_aumid(const char *root, const char *aumid, char *exe, cha
     GetUserNameA(user, &un); _snprintf(regf, MAX_PATH, "%s\\Users\\%s\\packages.ini", root, user);
     if (!GetPrivateProfileStringA("registered", NULL, "", keys, sizeof keys, regf)) { _snprintf(err, ecap, "no packages registered for %s (%s)", user, regf); return 0; }
     for (k = keys; *k; k += strlen(k) + 1) {   /* Name_Version_Arch_ResourceId_PublisherId; family = Name_PublisherId */
-        char nm[200], ver[64], arch[32], rid[64], pid[32], f2[300], rec[MAX_PATH], is[16];
-        if (sscanf(k, "%199[^_]_%63[^_]_%31[^_]_%63[^_]_%31s", nm, ver, arch, rid, pid) < 4) {
-            if (sscanf(k, "%199[^_]_%63[^_]_%31[^_]__%31s", nm, ver, arch, pid) != 4) continue; rid[0] = 0; }
+        char nm[200], ver[64], arch[32], rid[64], pid[64], f2[300], rec[MAX_PATH], is[16];
+        if (!wxr_split_fullname(k, nm, sizeof nm, ver, sizeof ver, arch, sizeof arch, rid, sizeof rid, pid, sizeof pid)) continue;
         _snprintf(f2, sizeof f2, "%s_%s", nm, pid); if (_stricmp(f2, fam)) continue;
         _snprintf(rec, MAX_PATH, "%s\\ProgramData\\Packages\\%s.ini", root, k);
         GetPrivateProfileStringA("package", "IsResourcePackage", "", is, sizeof is, rec); if (!_stricmp(is, "True")) continue;
@@ -132,7 +218,34 @@ static int wxr_resolve_aumid(const char *root, const char *aumid, char *exe, cha
           for (j = 0; j < 4 && !newer; j++) { if (a[j] != b[j]) { newer = a[j] > b[j]; break; } }
           if (newer) { lstrcpynA(best, k, sizeof best); lstrcpynA(bestv, ver, sizeof bestv); } }
     }
-    if (!best[0]) { _snprintf(err, ecap, "package family %s is not registered for %s", fam, user); return 0; }
+    if (!best[0]) {
+        /* The family is not registered for this user.  That has two very different causes
+           and the user needs to know which one it is:
+             - the package is staged on disk but not registered for this user  -> a bug or a
+               half-finished install; re-registering it is the fix.
+             - the package is not in the store at all                          -> it has to be
+               downloaded first, and we can say exactly how.
+           We look in the store's own record (<root>\ProgramData\Packages) to tell them apart,
+           and when it is missing we hand the user the command that downloads it. */
+        char staged[MAX_PATH], how[512];
+        int known = 0;
+        how[0] = 0;
+        for (k = keys; *k; k += strlen(k) + 1) {
+            char nm[200], ver[64], arch[32], rid[64], pid[64], f2[300];
+            if (!wxr_split_fullname(k, nm, sizeof nm, ver, sizeof ver, arch, sizeof arch, rid, sizeof rid, pid, sizeof pid)) continue;
+            _snprintf(f2, sizeof f2, "%s_%s", nm, pid); if (_stricmp(f2, fam)) continue;
+            _snprintf(staged, MAX_PATH, "%s\\ProgramData\\Packages\\%s.ini", root, k);
+            if (GetFileAttributesA(staged) != INVALID_FILE_ATTRIBUTES) { known = 1; break; }
+        }
+        if (known)
+            _snprintf(err, ecap, "package family %s is installed but not registered for %s; "
+                                 "re-register it with: wxrpkg add <the .appx/.msix of %s> "
+                                 "(or reinstall the app from the WXR Store)", fam, user, fam);
+        else
+            _snprintf(err, ecap, "package family %s is not installed; download and install it with: "
+                                 "wxrpkg store %s", fam, fam);
+        return 0;
+    }
     { char rec[MAX_PATH], loc[MAX_PATH], ent[400], *bar;
       _snprintf(rec, MAX_PATH, "%s\\ProgramData\\Packages\\%s.ini", root, best);
       GetPrivateProfileStringA("package", "InstallLocation", "", loc, sizeof loc, rec);

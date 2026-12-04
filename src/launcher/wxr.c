@@ -7,8 +7,39 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <fcntl.h>
+#include <io.h>
 
-static void fail(const char *m) { MessageBoxA(NULL, m, "WXR", MB_ICONWARNING); }
+/* ======== --lines: machine-readable output for the GUI installer ========
+   Same format as "wxrsetup --lines": <KIND>\t<text>, UTF-8.  wxr.exe is a GUI
+   program (no console of its own), so in --lines mode it writes to the stdout it
+   was given: the pipe the installer redirects, or the console it attaches to, or
+   the file named with --out <path>.  WITHOUT --lines nothing changes: the message
+   boxes behave exactly as before.
+
+   In --lines mode there is NO message box: the caller is a program, not a person,
+   and a modal box would block it forever.  The reason is written to the output
+   instead, as a FAIL line. */
+static int g_lines;
+static HANDLE g_out;                /* the handle the lines are written to */
+static void lines_out(const char *kind, const char *text);
+static void lines_data(const char *key, const char *value);
+static void lines_data_n(const char *key, int value);
+
+/* Writes one line to the output.  The text is ASCII in this program. */
+static void lines_write(const char *s) {
+    DWORD w = 0; size_t n;
+    if (!g_out) return;
+    n = strlen(s);
+    if (!WriteFile(g_out, s, (DWORD)n, &w, NULL)) { /* the pipe is gone: the caller stopped reading */ }
+}
+
+static void fail(const char *m) {
+    /* In --lines mode the caller is a program, not a person: a modal box would block
+       it forever.  The reason is written to the output as a FAIL line instead. */
+    if (g_lines) { lines_out("FAIL", m); return; }
+    MessageBoxA(NULL, m, "WXR", MB_ICONWARNING);
+}
 #include <objbase.h>
 #include <shlobj.h>
 #include <stdlib.h>
@@ -171,45 +202,141 @@ static int do_sync(const char *root8, const char *self8) {
   return napps; }
 static void pipe_name(char *out, size_t cap) { DWORD sid = 0; ProcessIdToSessionId(GetCurrentProcessId(), &sid); _snprintf(out, cap, "\\\\.\\pipe\\wxr.broker.%lu", (unsigned long)sid); }
 
+/* The definitions of the --lines output.  They are declared at the top of the file,
+   because fail() needs them before the program starts. */
+static void lines_out(const char *kind, const char *text) {
+    char buf[1200]; size_t n;
+    if (!g_out) return;
+    n = (size_t)_snprintf(buf, sizeof buf, "%s\t%s\n", kind, text);
+    if (n >= sizeof buf) n = sizeof buf - 1;
+    lines_write(buf);
+}
+static void lines_data(const char *key, const char *value) {
+    char buf[1200]; size_t n;
+    if (!g_out) return;
+    n = (size_t)_snprintf(buf, sizeof buf, "DATA\t%s\t%s\n", key, value);
+    if (n >= sizeof buf) n = sizeof buf - 1;
+    lines_write(buf);
+}
+static void lines_data_n(const char *key, int value) {
+    char buf[1200]; size_t n;
+    if (!g_out) return;
+    n = (size_t)_snprintf(buf, sizeof buf, "DATA\t%s\t%d\n", key, value);
+    if (n >= sizeof buf) n = sizeof buf - 1;
+    lines_write(buf);
+}
+/* The index of the first argument that is not a flag of --lines.  The verb of the
+   command ("sync", "activate", "pri") is looked for there, so that the caller may
+   put --lines and --out before it: "wxr --lines sync" and "wxr sync --lines" both
+   work. */
+static int verb_index(int argc, char **argv) {
+    int i;
+    for (i = 1; i < argc; i++) {
+        if (!_stricmp(argv[i], "--lines")) continue;
+        if (!_stricmp(argv[i], "--out") && i + 1 < argc) { i++; continue; }
+        return i;
+    }
+    return argc;
+}
+static void lines_init(int argc, char **argv) {
+    int i; const char *outfile = NULL;
+    for (i = 1; i < argc; i++) {
+        if (!_stricmp(argv[i], "--lines")) g_lines = 1;
+        else if (!_stricmp(argv[i], "--out") && i + 1 < argc) outfile = argv[++i];
+    }
+    if (!g_lines) return;
+    if (outfile) {
+        HANDLE h = CreateFileA(outfile, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE) return;
+        g_out = h; return;
+    }
+    /* The caller may already have given us a pipe (this is what the installer does: it
+       starts us with its stdout redirected and reads the lines from there).  In that case
+       we must NOT attach to the console of the parent: attaching would replace the pipe
+       with the console and the caller would never see a single line. */
+    { HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+      DWORD type;
+      if (h == NULL || h == INVALID_HANDLE_VALUE) return;
+      type = GetFileType(h);
+      if (type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK) { g_out = h; return; } }
+    /* No pipe: this program was started from Explorer, or from a console we do not own.
+       We attach to the console of the parent process, when there is one. */
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) return;      /* no console: silent, as before */
+    { HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+      if (h == NULL || h == INVALID_HANDLE_VALUE) return;
+      g_out = h; }
+}
+/* The caller's console is UTF-8 or a legacy code page; we only ever write ASCII
+   kinds, and the text we pass is already ASCII in this program. */
+
 int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cl, int show)
 {
-    char self[MAX_PATH], dir[MAX_PATH], root[MAX_PATH], pn[100], req[4096], reply[1024], msg[1400], *s; DWORD n = 0; int i, tries;
+    char self[MAX_PATH], dir[MAX_PATH], root[MAX_PATH], pn[100], req[4096], reply[1024], msg[1400], *s; DWORD n = 0; int i, tries, vi;
     (void)hi; (void)hp; (void)cl; (void)show;
+    lines_init(__argc, __argv);
+    vi = verb_index(__argc, __argv);       /* the verb, with the --lines flags out of the way */
     GetModuleFileNameA(NULL, self, MAX_PATH); lstrcpyA(dir, self); if ((s = strrchr(dir, '\\'))) *s = 0;
     if (!GetEnvironmentVariableA("WXR_ROOT", root, MAX_PATH)) {
         char ini[MAX_PATH]; lstrcpyA(root, dir); if ((s = strrchr(root, '\\'))) *s = 0;
         _snprintf(ini, MAX_PATH, "%s\\environment.ini", root); if (GetFileAttributesA(ini) == INVALID_FILE_ATTRIBUTES) lstrcpyA(root, "C:\\WXR"); }
-    if (__argc >= 4 && !_stricmp(__argv[1], "pri")) {   /* diagnostic: wxr pri <package dir> <ms-resource:value> */
+    if (__argc - vi >= 3 && !_stricmp(__argv[vi], "pri")) {   /* diagnostic: wxr pri <package dir> <ms-resource:value> */
         WCHAR d[MAX_PATH], pri[MAX_PATH], out[400]; PriFile f; int ok;
-        MultiByteToWideChar(CP_ACP, 0, __argv[2], -1, d, MAX_PATH); _snwprintf(pri, MAX_PATH, L"%ls\\resources.pri", d);
+        MultiByteToWideChar(CP_ACP, 0, __argv[vi + 1], -1, d, MAX_PATH); _snwprintf(pri, MAX_PATH, L"%ls\\resources.pri", d);
         ok = pri_open(&f, pri); _snprintf(msg, sizeof msg, "open: %s, items %d (failed at stage %d)", ok ? "ok" : "FAILED", ok ? f.nitems : 0, ok ? 0 : g_pri_stage);
         if (ok) { int k; int shown = 0; for (k = 0; k < f.nitems && shown < 8; k++) if (strstr(f.items[k].upath, "APPNAME")) { strncat(msg, "\n", sizeof msg - strlen(msg) - 1); strncat(msg, f.items[k].path, sizeof msg - strlen(msg) - 1); shown++; } pri_free(&f); }
-        ok = wxr_pri_text(d, __argv[3], out, 400);
+        ok = wxr_pri_text(d, __argv[vi + 2], out, 400);
         { char o8[800]; WideCharToMultiByte(CP_UTF8, 0, out, -1, o8, sizeof o8, NULL, NULL); strncat(msg, ok ? "\nresult: " : "\nresult: (none) ", sizeof msg - strlen(msg) - 1); strncat(msg, o8, sizeof msg - strlen(msg) - 1); }
-        { HANDLE o = CreateFileA("CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL); FILE *fo = fopen(__argc > 4 ? __argv[4] : "NUL", "w"); if (fo) { fputs(msg, fo); fclose(fo); } if (o != INVALID_HANDLE_VALUE) CloseHandle(o); }
+        { HANDLE o = CreateFileA("CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL); FILE *fo = fopen(__argc - vi > 3 ? __argv[vi + 3] : "NUL", "w"); if (fo) { fputs(msg, fo); fclose(fo); } if (o != INVALID_HANDLE_VALUE) CloseHandle(o); }
         return 0; }
-    if (__argc >= 2 && !_stricmp(__argv[1], "sync")) {   /* shell integration (Start menu, icons, names); quiet unless "sync /v" */
+    if (__argc - vi >= 1 && !_stricmp(__argv[vi], "sync")) {   /* shell integration (Start menu, icons, names); quiet unless "sync /v" */
         int n = do_sync(root, self);
-        if (__argc > 2 && !_stricmp(__argv[2], "/v")) { _snprintf(msg, sizeof msg, "%d app(s) in the Start menu (WXR folder).", n); MessageBoxA(NULL, msg, "WXR", MB_ICONINFORMATION); }
+        if (g_lines) {
+            if (n < 0) lines_out("FAIL", "the Start menu entries could not be created");
+            else { lines_out("OK", "the Start menu entries are up to date"); lines_data_n("apps", n); }
+        }
+        if (__argc - vi > 1 && !_stricmp(__argv[vi + 1], "/v")) {
+            _snprintf(msg, sizeof msg, "%d app(s) in the Start menu (WXR folder).", n);
+            /* In --lines mode the caller is a program: the count is already a DATA line,
+               and a modal box would block it forever. */
+            if (!g_lines) MessageBoxA(NULL, msg, "WXR", MB_ICONINFORMATION);
+        }
         return n >= 0 ? 0 : 1; }
-    if (__argc < 3 || _stricmp(__argv[1], "activate")) { fail("usage:\n  wxr activate <PackageFamilyName!AppId> [arguments]\n  wxr sync [/v]"); return 2; }
-    _snprintf(req, sizeof req, "activate\t%s\t", __argv[2]);
-    for (i = 3; i < __argc; i++) { strncat(req, i > 3 ? " \"" : "\"", sizeof req - strlen(req) - 1); strncat(req, __argv[i], sizeof req - strlen(req) - 1); strncat(req, "\"", sizeof req - strlen(req) - 1); }
+    if (__argc - vi < 2 || _stricmp(__argv[vi], "activate")) {
+        /* One line only: the --lines format is one record per line. */
+        fail("usage: wxr activate <PackageFamilyName!AppId> [arguments] | wxr sync [/v]"); return 2; }
+    _snprintf(req, sizeof req, "activate\t%s\t", __argv[vi + 1]);
+    for (i = vi + 2; i < __argc; i++) { strncat(req, i > vi + 2 ? " \"" : "\"", sizeof req - strlen(req) - 1); strncat(req, __argv[i], sizeof req - strlen(req) - 1); strncat(req, "\"", sizeof req - strlen(req) - 1); }
     pipe_name(pn, sizeof pn);
+    /* The cold start.  The broker is started on demand and it needs a while before its
+       endpoint answers: it first brings up the CoreMessaging registrar, which takes up to
+       6 s.  So the sequence is "call, and if nobody answers start the broker, wait for the
+       pipe, and call AGAIN".  The second call is the important one: without it the
+       activation always failed with "The WXR broker did not answer", because the broker
+       had just been started and nobody had asked it anything yet.
+       The timeout of the second call is much longer than the first one, because the broker
+       may still be busy bringing the registrar up when the pipe already exists. */
     for (tries = 0; tries < 2; tries++) {
-        if (CallNamedPipeA(pn, req, (DWORD)strlen(req), reply, sizeof reply - 1, &n, 3000)) break;
+        DWORD timeout = tries ? 15000 : 3000;
+        if (CallNamedPipeA(pn, req, (DWORD)strlen(req), reply, sizeof reply - 1, &n, timeout)) break;
         if (tries) break;
-        {   /* no broker yet: start it and wait until its endpoint answers (it first brings up the CoreMessaging registrar) */
+        {   /* no broker yet: start it and wait until its endpoint answers */
             char cmd[MAX_PATH * 2 + 40]; STARTUPINFOA si; PROCESS_INFORMATION pi; int w;
             _snprintf(cmd, sizeof cmd, "\"%s\\wxrsvc.exe\" --wxr \"%s\"", dir, root);
             memset(&si, 0, sizeof si); si.cb = sizeof si;
-            if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, NULL, dir, &si, &pi)) { _snprintf(msg, sizeof msg, "Cannot start the WXR broker (%s\\wxrsvc.exe), error %lu.", dir, GetLastError()); fail(msg); return 3; }
+            if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, NULL, dir, &si, &pi)) { _snprintf(msg, sizeof msg, "Cannot start the WXR broker (%s\\wxrsvc.exe), error %lu.", dir, GetLastError()); if (g_lines) { lines_out("FAIL", "the WXR broker could not be started"); return 3; } fail(msg); return 3; }
             CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-            for (w = 0; w < 100 && !WaitNamedPipeA(pn, 100); w++) Sleep(100);
+            /* The pipe only appears when the broker creates it, which is after the registrar
+               is up.  Wait for the pipe itself, not for a fixed time. */
+            for (w = 0; w < 300 && !WaitNamedPipeA(pn, 100); w++) Sleep(100);
         }
     }
-    if (!n) { fail("The WXR broker did not answer."); return 4; }
+    if (!n) { if (g_lines) { lines_out("FAIL", "the WXR broker did not answer"); return 4; } fail("The WXR broker did not answer."); return 4; }
     reply[n] = 0;
-    if (strncmp(reply, "ok", 2)) { _snprintf(msg, sizeof msg, "Could not start %s:\n\n%s", __argv[2], !strncmp(reply, "error ", 6) ? reply + 6 : reply); fail(msg); return 5; }
+    if (strncmp(reply, "ok", 2)) {
+        const char *why = !strncmp(reply, "error ", 6) ? reply + 6 : reply;
+        _snprintf(msg, sizeof msg, "Could not start %s: %s", __argv[vi + 1], why);
+        if (g_lines) { lines_out("FAIL", msg); return 5; }   /* one record per line: no box is shown */
+        fail(msg); return 5; }
+    if (g_lines) { lines_out("OK", "the app was started"); lines_data("aumid", __argv[vi + 1]); }
     return 0;
 }

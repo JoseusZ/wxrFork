@@ -74,10 +74,10 @@ void wxrwatch_set_root(const char *root)
 
 /* ------------------------------------------------------------------ helpers */
 
-/* A tiny, dependency-free writer for <root>\Logs\failures.log.  One line per failure.
-   Fields are tab separated so the file can be parsed and grepped:
-	 <timestamp>\tapp=<name>\taumid=<aumid>\texe=<path>\tphase=<phase>\thr=<code>\tdetail=<text>
-   The format is documented in trash\FASE4-DIAGNOSTICO.md. */
+/* The failure record goes through the shared writer (wxrfail.inc), the same one the broker
+   uses, so the format of <root>\Logs\failures.log is identical no matter which of the two
+   recorded the failure.  Before that there were two writers with two slightly different
+   formats in the same file. */
 static void watch_write_failure(const WxrWatchApp *a, const char *phase, const char *hr, const char *detail)
 {
 #ifdef WXR_WATCH_TEST
@@ -85,28 +85,8 @@ static void watch_write_failure(const WxrWatchApp *a, const char *phase, const c
 	   The guard is inert in the real build. */
 	if (watch_test_hook_failure) watch_test_hook_failure(a, phase, hr, detail);
 #else
-	char dir[MAX_PATH], path[MAX_PATH], rec[4096], ts[40];
-	SYSTEMTIME st;
-	FILE *f;
-
-	_snprintf(dir, sizeof dir, "%s\\Logs", g_watch_root); dir[MAX_PATH - 1] = 0;
-	CreateDirectoryA(dir, NULL);
-	_snprintf(path, sizeof path, "%s\\failures.log", dir); path[MAX_PATH - 1] = 0;
-
-	GetLocalTime(&st);
-	_snprintf(ts, sizeof ts, "%04u-%02u-%02u %02u:%02u:%02u.%03u",
-			  st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
-	ts[sizeof ts - 1] = 0;
-
-	_snprintf(rec, sizeof rec, "%s\tapp=%s\taumid=%s\texe=%s\tphase=%s\thr=%s\t%s\n",
-			  ts, a->app[0] ? a->app : "?", a->aumid[0] ? a->aumid : "?",
-			  a->exe[0] ? a->exe : "?", phase ? phase : "?", hr ? hr : "?", detail ? detail : "");
-	rec[sizeof rec - 1] = 0;
-
-	f = fopen(path, "a");
-	if (!f) return;
-	fputs(rec, f);
-	fclose(f);
+	fail_write(a->app[0] ? a->app : "?", a->aumid[0] ? a->aumid : "?",
+			   a->exe[0] ? a->exe : "?", phase, hr, detail);
 #endif /* WXR_WATCH_TEST */
 }
 
@@ -150,6 +130,43 @@ static int watch_alive(DWORD pid)
 #endif /* WXR_WATCH_TEST */
 }
 
+/* ------------------------------------------------------------------ collecting the evidence
+ *
+ * The owner asked for "logs that show when an app fails and why".  The failure record in
+ * failures.log says THAT the app died; the reason lives in two other files:
+ *
+ *   <root>\Layer\wxrsys.log          the layer's own log: every emulated API, every
+ *                                     [unimpl], and the [failfast] stack trace when the app
+ *                                     dies of an unhandled C++ exception (0xE06D7363).
+ *   <root>\Logs\last_failure_report.txt   the debugger's post-mortem (modules, registers,
+ *                                     the exception chain, module+offset).
+ *
+ * Both are inside the WXR root, but the user only ever looks at ONE folder (the one that
+ * holds failures.log).  So on a failure we copy the layer's log next to the record, under a
+ * name that says which app it belongs to.  A healthy app writes no log at all, so nothing is
+ * copied and nothing is left behind - the "log only when it fails" rule is kept.
+ */
+static void watch_collect_layer_log(const WxrWatchApp *a)
+{
+	char src[MAX_PATH], dst[MAX_PATH], dir[MAX_PATH], tag[MAX_PATH];
+	int i;
+	if (!g_watch_root[0]) return;
+	/* The layer writes wxrsys.log next to wxrsys.dll, which lives in <root>\Layer. */
+	_snprintf(src, sizeof src, "%s\\Layer\\wxrsys.log", g_watch_root);
+	if (GetFileAttributesA(src) == INVALID_FILE_ATTRIBUTES) return;
+	/* A name that identifies the app: layerlog_Microsoft.WindowsCalculator.txt */
+	tag[0] = 0;
+	for (i = 0; a->app[i] && i < (int)sizeof tag - 1; i++)
+		tag[i] = (a->app[i] == ' ' || a->app[i] == '\\' || a->app[i] == '/') ? '_' : a->app[i];
+	tag[i] = 0;
+	if (!tag[0]) { lstrcpynA(tag, "app", sizeof tag); }
+	_snprintf(dir, sizeof dir, "%s\\Logs", g_watch_root);
+	if (GetFileAttributesA(dir) == INVALID_FILE_ATTRIBUTES)
+		CreateDirectoryA(dir, NULL);
+	_snprintf(dst, sizeof dst, "%s\\layerlog_%s.txt", dir, tag);
+	CopyFileA(src, dst, FALSE);   /* FALSE: do not overwrite an older report */
+}
+
 /* The exit code of a process that already ended.
    A dead PID cannot be opened any more (OpenProcess fails with ERROR_INVALID_PARAMETER),
    so the code must be read through a handle that was kept while the process was alive.
@@ -161,6 +178,22 @@ static DWORD watch_exit_code(const WxrWatchApp *a)
 	if (!a->proc) return 0xFFFFFFFFu;   /* unknown */
 	if (!GetExitCodeProcess(a->proc, &code)) return 0xFFFFFFFFu;
 	return code;
+}
+
+/* The same, but by pid: the registry holds the retained handle.
+   Returns 0xFFFFFFFF when the pid is not registered (or the code cannot be read). */
+static DWORD watch_exit_code_for_pid(DWORD pid)
+{
+	DWORD code = 0xFFFFFFFFu, r = 0xFFFFFFFFu; int i;
+	InitializeCriticalSection(&g_apps_cs);
+	EnterCriticalSection(&g_apps_cs);
+	for (i = 0; i < WXR_WATCH_MAX_APPS; i++) {
+		if (!g_apps[i].used || g_apps[i].pid != pid) continue;
+		if (g_apps[i].proc && GetExitCodeProcess(g_apps[i].proc, &code)) r = code;
+		break;
+	}
+	LeaveCriticalSection(&g_apps_cs);
+	return r;
 }
 
 /* Does the process own a visible top-level window?  That is the proof that it drew. */
@@ -246,7 +279,7 @@ static int watch_postmortem(const WxrWatchApp *a)
 	if (watch_test_hook_postmortem) watch_test_hook_postmortem(a);
 	return 1;
 #else
-	char exe[MAX_PATH], args[1200], logp[MAX_PATH], cmd[MAX_PATH + 1600];
+	char exe[MAX_PATH], args[1200], logp[MAX_PATH], cmd[MAX_PATH + 1600], dir[MAX_PATH];
 	STARTUPINFOA si; PROCESS_INFORMATION pi; DWORD w; int ok = 0;
 
 	/* <root>\wxrrun.exe  (the launcher lives next to the layer in the install) */
@@ -257,6 +290,9 @@ static int watch_postmortem(const WxrWatchApp *a)
 	}
 	/* The report goes next to the failures log so that both are found together. */
 	_snprintf(logp, sizeof logp, "%s\\Logs\\last_failure_report.txt", g_watch_root);
+	/* wxrrun writes the report itself, so the folder has to exist before it starts. */
+	_snprintf(dir, sizeof dir, "%s\\Logs", g_watch_root);
+	if (GetFileAttributesA(dir) == INVALID_FILE_ATTRIBUTES) CreateDirectoryA(dir, NULL);
 
 	/* --attach <pid>: reopen the process and dump its state (modules, threads, registers, stack).
 	   --log <file>: where the report goes.  --title: the app's name, for the header. */
@@ -274,6 +310,50 @@ static int watch_postmortem(const WxrWatchApp *a)
 	CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
 	return ok;
 #endif /* WXR_WATCH_TEST */
+}
+
+/* ------------------------------------------------------------------ startup verification */
+
+/* Did the app survive its start-up?
+ *
+ * The broker used to answer "ok <pid>" as soon as the process was created, so the launcher
+ * reported success even when the app died one millisecond later with exit code 1 -- which is
+ * exactly what happens when the app binds to a framework the layer does not emulate
+ * (Microsoft.UI.Xaml 2.8 on a 19041 image).  The user saw "nothing happened".
+ *
+ * This function gives the broker the chance to tell the truth:
+ *   1 = the app is still running (it may still be starting, but it did not die);
+ *   0 = the app is gone;
+ * and it fills *hr / *detail with the exit code and a human-readable reason when it died.
+ *
+ * It waits up to WXR_VERIFY_MS for the process to die, so a normal app is not delayed at all:
+ * a healthy app keeps running and the wait ends immediately with "alive". */
+#define WXR_VERIFY_MS 4000
+static int watch_verify_startup(DWORD pid, char *hr, size_t hrcap, char *detail, size_t dcap)
+{
+	DWORD waited = 0, code = 0;
+	if (hr && hrcap) hr[0] = 0;
+	if (detail && dcap) detail[0] = 0;
+	/* A process that is still there after the wait is a success as far as we can tell. */
+	while (waited <= WXR_VERIFY_MS) {
+		if (!watch_alive(pid)) break;
+		Sleep(100); waited += 100;
+	}
+	if (watch_alive(pid)) return 1;   /* still running: it started */
+	/* It is gone.  Read the real exit code through the retained handle. */
+	code = watch_exit_code_for_pid(pid);
+	if (hr && hrcap) _snprintf(hr, hrcap, "0x%08lX", (unsigned long)code);
+	if (detail && dcap) {
+		if (code == 0)
+			_snprintf(detail, dcap, "the app closed itself during start-up (exit code 0)");
+		else if (code == 1)
+			_snprintf(detail, dcap, "the app aborted during start-up (exit code 1): it needs a Windows feature this environment does not provide");
+		else if ((code & 0xC0000000u) == 0xC0000000u)
+			_snprintf(detail, dcap, "the app crashed during start-up (exit code 0x%08lX)", (unsigned long)code);
+		else
+			_snprintf(detail, dcap, "the app ended unexpectedly during start-up (exit code 0x%08lX)", (unsigned long)code);
+	}
+	return 0;
 }
 
 /* ------------------------------------------------------------------ the watcher thread */
@@ -323,6 +403,7 @@ static void watch_tick(void)
 				   claim a crash either: report it as an unknown termination, which IS a
 				   failure the user needs to know about (the app vanished). */
 				watch_write_failure(a, "vanish", "0xFFFFFFFF", "the app terminated but its exit code could not be read");
+				watch_collect_layer_log(a);
 				watch_postmortem(a);
 			} else if (code == 0) {
 				/* Exit code 0: the app closed by itself.  That is NOT a failure, so nothing is
@@ -335,6 +416,7 @@ static void watch_tick(void)
 				else
 					_snprintf(det, sizeof det, "the app ended unexpectedly with exit code %s", hr);
 				watch_write_failure(a, "crash", hr, det);
+				watch_collect_layer_log(a);
 				watch_postmortem(a);
 			}
 		}

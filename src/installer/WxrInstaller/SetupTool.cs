@@ -11,7 +11,7 @@ namespace WxrInstaller
     public class SetupLine
     {
         public string Kind, Text, Key;   // DATA: Key + Text (value); PROGRESS: Key = percent, Text = what
-        public bool IsProblem { get { return Kind == "FAIL" || Kind == "ERROR"; } }
+        public bool IsProblem { get { return LineTool.IsProblem(Kind); } }
     }
 
     public class SetupResult
@@ -57,18 +57,14 @@ namespace WxrInstaller
             if (!string.IsNullOrEmpty(root)) { all.Add("--root"); all.Add(root); }
             all.AddRange(args);
 
-            ProcessStartInfo si = new ProcessStartInfo(Exe, JoinArgs(all));
-            si.UseShellExecute = false; si.CreateNoWindow = true;
-            si.RedirectStandardOutput = true; si.RedirectStandardError = true;
-            si.StandardOutputEncoding = Encoding.UTF8; si.StandardErrorEncoding = Encoding.UTF8;
-            si.WorkingDirectory = BundleDir;
+            ProcessStartInfo si = Proc.StartInfo(Exe, JoinArgs(all), BundleDir);
             using (Process p = new Process())
             {
                 p.StartInfo = si;
                 try { p.Start(); }
                 catch (Exception ex)
                 {
-                    Add(r, onLine, "ERROR\tcannot start " + Exe + ": " + ex.Message); r.ExitCode = -1; return r;
+                    Add(r, onLine, "ERROR\t" + Loc.S(152, Exe, ex.Message)); r.ExitCode = -1; return r;
                 }
                 current = p;
                 p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (!string.IsNullOrEmpty(e.Data)) lock (r) Add(r, onLine, "ERROR\t" + e.Data); };
@@ -91,36 +87,12 @@ namespace WxrInstaller
 
         static void Add(SetupResult r, Action<SetupLine> onLine, string raw)
         {
-            SetupLine l = new SetupLine();
-            string[] f = raw.Split(new char[] { '\t' }, 3);
-            l.Kind = f[0];
-            if ((l.Kind == "DATA" || l.Kind == "PROGRESS") && f.Length == 3) { l.Key = f[1]; l.Text = f[2]; }
-            else if (f.Length >= 2) l.Text = raw.Substring(f[0].Length + 1);
-            else { l.Kind = "INFO"; l.Text = raw; }
+            SetupLine l = LineTool.Parse(raw);   // the one parser, shared with the other tools
             r.Lines.Add(l);
             if (onLine != null) onLine(l);
         }
 
         /// <summary>Windows command-line quoting (CommandLineToArgvW rules).</summary>
-        static string JoinArgs(List<string> args)
-        {
-            StringBuilder b = new StringBuilder();
-            foreach (string a in args)
-            {
-                if (b.Length > 0) b.Append(' ');
-                if (a.Length > 0 && a.IndexOfAny(new char[] { ' ', '\t', '"' }) < 0) { b.Append(a); continue; }
-                b.Append('"');
-                int slashes = 0;
-                foreach (char c in a)
-                {
-                    if (c == '\\') { slashes++; continue; }
-                    if (c == '"') { b.Append('\\', slashes * 2 + 1); b.Append('"'); slashes = 0; continue; }
-                    b.Append('\\', slashes); slashes = 0; b.Append(c);
-                }
-                b.Append('\\', slashes * 2);
-                b.Append('"');
-            }
-            return b.ToString();
-        }
+        static string JoinArgs(List<string> args) { return LineTool.JoinArgs(args); }
     }
 }

@@ -103,6 +103,40 @@ static const GUID bi_iid_act = {0x00000035, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}
   bi_iid_act1 = {0x50850B26, 0x267E, 0x451B, {0xA8, 0x90, 0xAB, 0x6A, 0x37, 0x02, 0x45, 0xEE}};
 static const void *const *bi_cur_pool[8];
 /* each class instance = array of vtable pointers; the pointer handed out is the address of one slot */
+/* Windows.ApplicationModel.DataTransfer.StandardDataFormats (statics only): the class lives in Win10's
+   windows.applicationmodel.datatransfer.dll, which the image does not carry (it needs Win8+/Win10-only SHCORE and
+   FeClient exports that Win7 lacks).  Without it the app's RoGetActivationFactory fell through to the host's WinRT,
+   which answered S_OK with a placeholder object; the .NET Native (CsWinRT) projection then failed its cast and
+   fail-fasted (int 3 -> 0xC0000005) - the Calculator died at start-up for this reason alone.
+   The class is nothing but nine format-id strings, so the layer answers it itself: the real implementation's values,
+   taken from Win10 19041's windows.applicationmodel.datatransfer.dll.
+     IStandardDataFormatsStatics  {7ED681A1-A880-40C9-B4ED-0BEE1E15F549}  slots 6..11: Text Uri Html Rtf Bitmap StorageItems
+     IStandardDataFormatsStatics2 {42A254F4-9D76-42E8-861B-47C25DD0CF71}  slots 6..7:  WebLink ApplicationLink
+     IStandardDataFormatsStatics3 {3B57B069-01D4-474C-8B5F-BC8E27F38B21}  slot 6:     UserActivityJsonArray */
+#define SDF_TEXT      L"Text"
+#define SDF_HTML      L"HTML Format"
+#define SDF_RTF       L"Rich Text Format"
+#define SDF_URI       L"UniformResourceLocatorW"
+#define SDF_BITMAP    L"DeviceIndependentBitmap"
+#define SDF_ITEMS     L"FileDrop"
+#define SDF_WEBLINK   L"WebLink"
+#define SDF_APPLINK   L"ApplicationLink"
+#define SDF_USERACT   L"UserActivityJsonArray"
+static HRESULT WINAPI bi_sdf_text(void *t, void **o) { (void)t; return hs_make(SDF_TEXT, o); }
+static HRESULT WINAPI bi_sdf_uri(void *t, void **o) { (void)t; return hs_make(SDF_URI, o); }
+static HRESULT WINAPI bi_sdf_html(void *t, void **o) { (void)t; return hs_make(SDF_HTML, o); }
+static HRESULT WINAPI bi_sdf_rtf(void *t, void **o) { (void)t; return hs_make(SDF_RTF, o); }
+static HRESULT WINAPI bi_sdf_bitmap(void *t, void **o) { (void)t; return hs_make(SDF_BITMAP, o); }
+static HRESULT WINAPI bi_sdf_items(void *t, void **o) { (void)t; return hs_make(SDF_ITEMS, o); }
+static HRESULT WINAPI bi_sdf_weblink(void *t, void **o) { (void)t; return hs_make(SDF_WEBLINK, o); }
+static HRESULT WINAPI bi_sdf_applink(void *t, void **o) { (void)t; return hs_make(SDF_APPLINK, o); }
+static HRESULT WINAPI bi_sdf_useract(void *t, void **o) { (void)t; return hs_make(SDF_USERACT, o); }
+static const void *const vt_sdf1[] = { BI_BASE, bi_sdf_text, bi_sdf_uri, bi_sdf_html, bi_sdf_rtf, bi_sdf_bitmap, bi_sdf_items };
+static const void *const vt_sdf2[] = { BI_BASE, bi_sdf_weblink, bi_sdf_applink };
+static const void *const vt_sdf3[] = { BI_BASE, bi_sdf_useract };
+static const GUID bi_iid_sdf1 = {0x7ED681A1, 0xA880, 0x40C9, {0xB4, 0xED, 0x0B, 0xEE, 0x1E, 0x15, 0xF5, 0x49}};
+static const GUID bi_iid_sdf2 = {0x42A254F4, 0x9D76, 0x42E8, {0x86, 0x1B, 0x47, 0xC2, 0x5D, 0xD0, 0xCF, 0x71}};
+static const GUID bi_iid_sdf3 = {0x3B57B069, 0x01D4, 0x474C, {0x8B, 0x5F, 0xBC, 0x8E, 0x27, 0xF3, 0x8B, 0x21}};
 /* Windows.Networking.Connectivity.NetworkInformation (statics only): Win10's implementation sits on newer network services. Calculator's
    NetworkManager (every converter page builds one) subscribes NetworkStatusChanged and asks GetInternetConnectionProfile; NULL = no
    Internet profile, so it takes its offline path (currency: cached rates). VxKex's generic fallback factory had no statics interface, the
@@ -112,14 +146,16 @@ static HRESULT WINAPI bi_net_notimpl(void *t, void *a, void *b, void *c) { (void
 static const void *const vt_net1[] = { BI_BASE, bi_net_notimpl, bi_net_noprofile, bi_net_notimpl, bi_net_notimpl, bi_net_notimpl, bi_net_notimpl, bi_add, bi_noop };
 static const void *const vt_net2[] = { BI_BASE, bi_net_notimpl };
 static const GUID bi_iid_net1 = {0x5074F851, 0x950D, 0x4165, {0x9C, 0x15, 0x36, 0x56, 0x19, 0x48, 0x1E, 0xEA}}, bi_iid_net2 = {0x459CED14, 0x2832, 0x49B6, {0xBA, 0x6E, 0xE2, 0x65, 0xF0, 0x47, 0x86, 0xA8}};
-static const void *bi_mm_obj[5], *bi_act_obj[2], *bi_net_obj[3];
+static const void *bi_mm_obj[5], *bi_act_obj[2], *bi_net_obj[3], *bi_sdf_obj[4];
 static const BiIface bi_mm_if[] = { { &bi_iid_act, vt_factory }, { &bi_iid_mm1, vt_mm1 }, { &bi_iid_mm2, vt_mm2 }, { &bi_iid_mm3, vt_mm3 }, { &bi_iid_mm4, vt_mm4 } };
 static const BiIface bi_act_if[] = { { &bi_iid_act, vt_factory }, { &bi_iid_act1, vt_act } };
 static const BiIface bi_net_if[] = { { &bi_iid_act, vt_factory }, { &bi_iid_net1, vt_net1 }, { &bi_iid_net2, vt_net2 } };
+static const BiIface bi_sdf_if[] = { { &bi_iid_act, vt_factory }, { &bi_iid_sdf1, vt_sdf1 }, { &bi_iid_sdf2, vt_sdf2 }, { &bi_iid_sdf3, vt_sdf3 } };
 static const BiClass g_biclass[] = { { L"Windows.System.MemoryManager", bi_mm_if, 5 }, { L"Windows.Foundation.Diagnostics.AsyncCausalityTracer", bi_act_if, 2 },
-  { L"Windows.Networking.Connectivity.NetworkInformation", bi_net_if, 3 } };
-#define BI_NCLASS 3
-static const void **bi_slots(const BiClass *c) { return c->ifaces == bi_mm_if ? bi_mm_obj : c->ifaces == bi_net_if ? bi_net_obj : bi_act_obj; }
+  { L"Windows.Networking.Connectivity.NetworkInformation", bi_net_if, 3 },
+  { L"Windows.ApplicationModel.DataTransfer.StandardDataFormats", bi_sdf_if, 4 } };
+#define BI_NCLASS 4
+static const void **bi_slots(const BiClass *c) { return c->ifaces == bi_mm_if ? bi_mm_obj : c->ifaces == bi_net_if ? bi_net_obj : c->ifaces == bi_sdf_if ? bi_sdf_obj : bi_act_obj; }
 static const BiClass *bi_class_of(void *t) { int i, k; for (i = 0; i < BI_NCLASS; i++) { const void **s = bi_slots(&g_biclass[i]); for (k = 0; k < g_biclass[i].n; k++) if ((const void **)t == &s[k]) return &g_biclass[i]; } return NULL; }
 static HRESULT WINAPI bi_qi(void *t, REFIID iid, void **o) {
   const BiClass *c = bi_class_of(t); const void **s; int k; if (!c || !o) return E_POINTER; s = bi_slots(c); *o = NULL;
@@ -150,6 +186,48 @@ static HRESULT get_factory(void *hs, void **f) {
     HRESULT h2 = try_dll(i, hs, f); slog("[act] %ls -> dcomp (not in catalog) 0x%08lX", cls, (unsigned long)h2); if (SUCCEEDED(h2) && *f) return h2; break; }
   return hr;
 }
+/* Validates a factory object that came from the host (KxCom).  Returns S_OK only when the object is really usable:
+   a live COM object whose QueryInterface works, which supports IInspectable (every real WinRT activation factory does)
+   and whose GetClassName answers the class name we asked for.  When the host answers S_OK for a class it does not really
+   have, its generic stub object fails this test and the caller turns the answer into REGDB_E_CLASSNOTREG, so the app
+   degrades instead of fail-fasting. */
+static HRESULT act_host_check(void *obj, const GUID *iid, const WCHAR *cls) {
+  static const GUID iid_insp = {0xAF86E2E0, 0xB12D, 0x4C6A, {0x9C, 0x5A, 0xD7, 0xAA, 0x65, 0x10, 0x1E, 0x90}};
+  static const GUID iid_unk = {0x00000000, 0x0000, 0x0000, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+  void **vt; HRESULT (WINAPI *qi)(void *, const GUID *, void **); void *probe = NULL; HRESULT hr;
+  if (!obj || !iid) return E_POINTER;
+  __try { vt = *(void ***)obj; if (!vt) return E_POINTER; qi = (HRESULT (WINAPI *)(void *, const GUID *, void **))vt[0]; if (!qi) return E_POINTER; }
+  __except (EXCEPTION_EXECUTE_HANDLER) { return E_POINTER; }
+  if (!qi) return E_POINTER;
+  /* it must at least be an IUnknown */
+  hr = qi(obj, &iid_unk, &probe);
+  if (FAILED(hr) || !probe) return E_NOINTERFACE;
+  { ULONG (WINAPI *rel)(void *) = (ULONG (WINAPI *)(void *))vt[2]; if (rel) rel(probe); }
+  /* and a real WinRT factory is an IInspectable */
+  hr = qi(obj, &iid_insp, &probe);
+  if (FAILED(hr) || !probe) return E_NOINTERFACE;
+  { ULONG (WINAPI *rel)(void *) = (ULONG (WINAPI *)(void *))vt[2]; if (rel) rel(probe); }
+  /* and it must really have the interface the caller asked for */
+  hr = qi(obj, iid, &probe);
+  if (FAILED(hr)) return hr;
+  if (probe) { ULONG (WINAPI *rel)(void *) = (ULONG (WINAPI *)(void *))vt[2]; if (rel) rel(probe); }
+  /* and the factory must know the class it is supposed to activate: IActivationFactory::GetClassName (vtable slot 4)
+     must answer the same name we asked for.  KxCom's generic stub answers something else (or fails), which is how we
+     detect that the host does not really have this class. */
+  if (cls) {
+    HRESULT (WINAPI *gcn)(void *, void **) = NULL;
+    __try { gcn = (HRESULT (WINAPI *)(void *, void **))vt[4]; } __except (EXCEPTION_EXECUTE_HANDLER) { gcn = NULL; }
+    if (gcn) {
+      void *hs2 = NULL; hr = gcn(obj, &hs2);
+      if (FAILED(hr) || !hs2) return E_NOINTERFACE;
+      { const WCHAR *got = p_raw(hs2, NULL);
+        int ok = got && cls && !lstrcmpiW(got, cls);
+        if (hs_init()) { /* the HSTRING the factory returned leaks into the process; we cannot release it, so just note it */ }
+        if (!ok) { slog("[act] host factory class mismatch: asked %ls, host says %ls", cls, got ? got : L"(null)"); return E_NOINTERFACE; } }
+    }
+  }
+  return S_OK;
+}
 __declspec(dllexport) HRESULT WINAPI RoGetActivationFactory(void *hs, const GUID *iid, void **out) {
   void *f = NULL; HRESULT hr; PRoGet h;
   if (!out) return E_INVALIDARG; *out = NULL;
@@ -161,7 +239,28 @@ __declspec(dllexport) HRESULT WINAPI RoGetActivationFactory(void *hs, const GUID
   /* only Windows.* classes can live in the host; KxCom says S_OK for e.g. WinUI's CBSPackageDetector,
      which makes WinUI believe it is the inbox (CBS) copy */
   if (wcsncmp(p_raw(hs, NULL), L"Windows.", 8)) { slog("[act] %ls: not registered (no factory)", p_raw(hs, NULL)); return REGDB_E_CLASSNOTREG; }
-  h = host_get(); if (h) { hr = h(hs, iid, out); if (SUCCEEDED(hr) && !*out) hr = REGDB_E_CLASSNOTREG; { const WCHAR *c = p_raw ? p_raw(hs, NULL) : L"?"; { char gs[48]; guid_str(iid, gs); slog("[act] %ls -> HOST fallback 0x%08lX (iid %s)", c, (unsigned long)hr, gs); } }
+  h = host_get(); if (h) {
+    const WCHAR *c = p_raw ? p_raw(hs, NULL) : L"?";
+    hr = h(hs, iid, out);
+    if (SUCCEEDED(hr) && *out) {
+      /* The host answered S_OK.  But KxCom's generic fallback factory says S_OK for EVERY Windows.* class it does not really
+         have, handing out a stub object.  A .NET Native (CsWinRT) projection then QIs it for the real statics interface, gets
+         nothing, raises InvalidCastException and fail-fasts (int 3 -> 0xC0000005).  So we validate the object before handing
+         it over: it must really be an IActivationFactory, and the requested interface must really exist in it.  If it does not,
+         we answer REGDB_E_CLASSNOTREG, which the app can survive (it degrades) instead of crashing. */
+      HRESULT qh = act_host_check(*out, iid, c);
+      if (FAILED(qh)) {
+        ULONG (WINAPI *rel)(void *) = NULL;
+        { void **vt = *(void ***)*out; if (vt && vt[2]) rel = (ULONG (WINAPI *)(void *))vt[2]; }
+        if (rel) rel(*out);
+        *out = NULL;
+        { char gs[48]; guid_str(iid, gs); slog("[act] %ls -> HOST fallback 0x%08lX rejected (unusable factory, iid %s)", c, (unsigned long)hr, gs); }
+        hr = REGDB_E_CLASSNOTREG;
+        return hr;
+      }
+    }
+    if (SUCCEEDED(hr) && !*out) hr = REGDB_E_CLASSNOTREG;
+    { char gs[48]; guid_str(iid, gs); slog("[act] %ls -> HOST fallback 0x%08lX (iid %s)", c, (unsigned long)hr, gs); }
     if (hr == E_NOINTERFACE) hr = REGDB_E_CLASSNOTREG;   /* Win7's combase answers E_NOINTERFACE for WinRT classes it does not know; Windows says class-not-registered */
     return hr; }
   return REGDB_E_CLASSNOTREG;
@@ -172,9 +271,19 @@ __declspec(dllexport) HRESULT WINAPI RoActivateInstance(void *hs, void **inst) {
   { static int trace = -1; if (trace < 0) trace = GetEnvironmentVariableA("WXR_LOGACT", NULL, 0) ? 1 : 0; if (trace) { slog("[rgaf] RoActivateInstance %ls -> factory 0x%08lX", p_raw(hs, NULL), (unsigned long)hr); } }
   if (SUCCEEDED(hr) && f) { void **vt = *(void ***)f; HRESULT (WINAPI *act)(void *, void **) = (void *)vt[6]; ULONG (WINAPI *rel)(void *) = (void *)vt[2]; hr = act(f, inst); rel(f); return hr; }
   /* the host (KxCom) as for RoGetActivationFactory: it says S_OK for classes it does not have, with no instance - App Installer's
-     XmlDocument came back NULL and was dereferenced (AV). Success without an instance = class not registered; logged. */
+     XmlDocument came back NULL and was dereferenced (AV). Success without an instance = class not registered; logged.
+     The instance it does hand out is validated the same way as a factory (it must be an IInspectable), so a stub instance
+     never reaches the app: an unusable answer becomes REGDB_E_CLASSNOTREG instead of a later crash. */
   { static PRoAct h; if (!h) { HMODULE m = LoadLibraryA("api-ms-win-core-winrt-l1-1-0.dll"); if (m) h = (PRoAct)GetProcAddress(m, "RoActivateInstance"); }
-    if (h) { hr = h(hs, inst); if (SUCCEEDED(hr) && !*inst) hr = REGDB_E_CLASSNOTREG; if (hr == E_NOINTERFACE) hr = REGDB_E_CLASSNOTREG;
+    if (h) { hr = h(hs, inst); if (SUCCEEDED(hr) && *inst) {
+        static const GUID iid_insp = {0xAF86E2E0, 0xB12D, 0x4C6A, {0x9C, 0x5A, 0xD7, 0xAA, 0x65, 0x10, 0x1E, 0x90}};
+        void **vt = NULL; HRESULT (WINAPI *qi)(void *, const GUID *, void **) = NULL; void *probe = NULL; HRESULT qh;
+        __try { vt = *(void ***)*inst; if (vt) qi = (HRESULT (WINAPI *)(void *, const GUID *, void **))vt[0]; } __except (EXCEPTION_EXECUTE_HANDLER) { qi = NULL; }
+        qh = qi ? qi(*inst, &iid_insp, &probe) : E_POINTER;
+        if (SUCCEEDED(qh) && probe) { ULONG (WINAPI *rel)(void *) = (ULONG (WINAPI *)(void *))vt[2]; if (rel) rel(probe); }
+        else { ULONG (WINAPI *rel)(void *) = NULL; if (vt && vt[2]) rel = (ULONG (WINAPI *)(void *))vt[2]; if (rel) rel(*inst); *inst = NULL;
+          slog("[act] RoActivateInstance %ls -> HOST fallback rejected (unusable instance)", p_raw(hs, NULL)); hr = REGDB_E_CLASSNOTREG; } }
+      if (SUCCEEDED(hr) && !*inst) hr = REGDB_E_CLASSNOTREG; if (hr == E_NOINTERFACE) hr = REGDB_E_CLASSNOTREG;
       slog("[act] RoActivateInstance %ls -> HOST fallback 0x%08lX", p_raw(hs, NULL), (unsigned long)hr); return hr; } }
   return REGDB_E_CLASSNOTREG;
 }

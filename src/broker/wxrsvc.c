@@ -19,25 +19,16 @@ static void L(const char *f, ...) { char b[600]; va_list a; va_start(a, f); _vsn
    because VxKex is not enabled for it".  The activation errors are therefore written to
    <root>\Logs\failures.log (the same file the app watchdog uses), and the routine activation
    chatter stays in the console/wxrsvc.log exactly as before (i.e. only in the non-Retail builds).
-   This keeps the Retail install clean while satisfying the owner's mandate. */
-static char g_svc_root[MAX_PATH] = "C:\\WXR";
-static void svc_set_root(const char *root) { if (root) lstrcpynA(g_svc_root, root, MAX_PATH); }
+   This keeps the Retail install clean while satisfying the owner's mandate.
+
+   The file itself is written by wxrfail.inc, which is the ONLY writer of that file: the
+   broker and the watchdog share it, so the format is the same no matter who recorded the
+   failure. */
+#include "wxrfail.inc"
+static void svc_set_root(const char *root) { fail_set_root(root); }
 static void svc_log_failure(const char *app, const char *aumid, const char *exe, const char *phase, const char *hr, const char *detail)
 {
-    char dir[MAX_PATH], path[MAX_PATH], rec[4096], ts[40]; SYSTEMTIME st; FILE *f;
-    _snprintf(dir, sizeof dir, "%s\\Logs", g_svc_root); dir[MAX_PATH - 1] = 0;
-    CreateDirectoryA(dir, NULL);
-    _snprintf(path, sizeof path, "%s\\failures.log", dir); path[MAX_PATH - 1] = 0;
-    GetLocalTime(&st);
-    _snprintf(ts, sizeof ts, "%04u-%02u-%02u %02u:%02u:%02u.%03u", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
-    ts[sizeof ts - 1] = 0;
-    _snprintf(rec, sizeof rec, "%s\tapp=%s\taumid=%s\texe=%s\tphase=%s\thr=%s\t%s\n",
-              ts, app ? app : "?", aumid ? aumid : "?", exe ? exe : "?", phase ? phase : "?", hr ? hr : "?", detail ? detail : "");
-    rec[sizeof rec - 1] = 0;
-    f = fopen(path, "a");
-    if (!f) return;
-    fputs(rec, f);
-    fclose(f);
+    fail_write(app, aumid, exe, phase, hr, detail);
 }
 static LONG WINAPI vh(EXCEPTION_POINTERS *e) {
   DWORD c = e->ExceptionRecord->ExceptionCode;
@@ -93,7 +84,15 @@ int main(int argc, char **argv) {
     if (argc < 2 || strcmp(argv[1], "--wxr")) { puts("usage: wxrsvc --wxr [<root>] [stop]"); return 2; }
     if (argc > 2 && strcmp(argv[2], "stop")) { lstrcpynA(root, argv[2], MAX_PATH); stopa = 3; } else if (GetEnvironmentVariableA("WXR_ROOT", p, MAX_PATH)) lstrcpynA(root, p, MAX_PATH);
     if (argc > stopa && !strcmp(argv[stopa], "stop")) { HANDLE e = OpenEventA(EVENT_MODIFY_STATE, FALSE, "Local\\wxrsvc.stop"); if (e) { SetEvent(e); puts("stop signalled"); } else puts("not running"); return 0; }
-      { HANDLE e = OpenEventA(SYNCHRONIZE, FALSE, "Local\\wxrsvc.stop"); if (e) { puts("already running"); CloseHandle(e); return 0; } }   /* one broker per session */
+      /* One broker per session.  The stop event is created HERE, before anything else, and it
+         doubles as the single-instance marker: CreateEventA fails with ERROR_ALREADY_EXISTS
+         when another broker already owns it.  The event used to be created much later (after
+         the CoreMessaging registrar had been brought up, which takes up to 6 s), so two
+         brokers started at the same time could both pass the old "is it running?" probe and
+         then fight over the same named pipe. */
+      stop = CreateEventA(NULL, TRUE, FALSE, "Local\\wxrsvc.stop");
+      if (!stop) { puts("cannot create the broker event"); return 3; }
+      if (GetLastError() == ERROR_ALREADY_EXISTS) { puts("already running"); CloseHandle(stop); return 0; }
 #ifndef WXR_RETAIL
       /* the log is opened in APPEND mode (it used to truncate it on every start, which lost the
          history of the session that was being debugged) and rotated when it grows past 2 MB */
@@ -115,7 +114,6 @@ int main(int argc, char **argv) {
   push = (void *)GetProcAddress(cm, "SvchostPushServiceGlobals"); smain = (void *)GetProcAddress(cm, "ServiceMain"); L("SvchostPushServiceGlobals=%p ServiceMain=%p", (void *)push, (void *)smain);
   for (i = 0; i < (int)(sizeof t / sizeof t[0]); i++) { DWORD sz = SECURITY_MAX_SID_SIZE; PSID s = LocalAlloc(LPTR, sz); if (CreateWellKnownSid(t[i], NULL, s, &sz)) globals[i] = s; else globals[i] = NULL; }
   if (push) { L("calling SvchostPushServiceGlobals(globals)"); push(globals); }
-  stop = CreateEventA(NULL, TRUE, FALSE, "Local\\wxrsvc.stop");
   g_smain = smain; g_sv = sv; { HANDLE th = CreateThread(NULL, 0, smain_thread, NULL, 0, &g_smain_tid); L("ServiceMain running on thread %lu", g_smain_tid);
     if (WaitForSingleObject(th, 6000) == WAIT_TIMEOUT) { L("ServiceMain did NOT return within 6 s: dumping all threads"); dump_all(); } else L("ServiceMain returned; registrar should be listening on \\BaseNamedObjects\\CoreMessagingRegistrar"); }
   if (g_broker_root[0]) broker_start(g_broker_root);   /* after the registrar is up: apps may start now */

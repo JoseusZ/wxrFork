@@ -909,6 +909,20 @@ static int cmd_install_setup(const WCHAR *bundle) {
         info(L"Setup copied to %ls (%u files)", dst, n);
     }
     join(exe, dst, L"WxrInstaller.exe");
+    /* the environment is registered here so the launcher finds it from any folder: the
+       Start menu shortcut, for instance, does not run from <root>\Setup. */
+    { HKEY rk; LONG rr; int existed = key_exists(L"HKLM\\SOFTWARE\\Wxr");
+      rr = RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Wxr", 0, NULL, 0, KEY_WRITE, NULL, &rk, NULL);
+      if (rr == ERROR_SUCCESS) {
+          RegSetValueExW(rk, L"Root", 0, REG_SZ, (const BYTE *)g_root, (DWORD)((wcslen(g_root) + 1) * sizeof(WCHAR)));
+          RegCloseKey(rk);
+          /* the key is only recorded as ours when WXR made it, so a key that was already
+             there is never deleted by the uninstaller */
+          if (!existed && !footprint_has(L"REGKEY", L"HKLM\\SOFTWARE\\Wxr"))
+              footprint_add(L"setup", L"REGKEY", L"HKLM\\SOFTWARE\\Wxr");
+          info(L"Environment registered in HKLM\\SOFTWARE\\Wxr");
+      }
+      else warn(L"cannot register the environment in HKLM\\SOFTWARE\\Wxr (error %ld)", rr); }
     arp_key(arp);
     split_hive(arp, &hive, &sub);
     if ((r = RegCreateKeyExW(hive, sub, 0, NULL, 0, KEY_WRITE, NULL, &k, NULL)) != ERROR_SUCCESS) {
